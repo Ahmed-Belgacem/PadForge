@@ -1,18 +1,29 @@
+using PadForge.Core.Input;
 using PadForge.Core.Output;
 using PadForge.Core.Rewasd;
 
 // PadForge CLI.
-//   (no args)              run the output smoke test (virtual pad)
-//   import <file.rewasd>   parse and summarise a reWASD config
+//   (no args)                run the output smoke test (virtual pad)
+//   import <file.rewasd>     parse and summarise a reWASD config
+//   devices                  list the keyboards/mice the Interception driver exposes
+//   capture [sec] [--hide]   print raw input for a few seconds (--hide swallows it)
 
 if (args.Length > 0 && (args[0] == "import" || args[0] == "inspect"))
     return RunImport(args);
+
+if (args.Length > 0 && args[0] == "devices")
+    return RunDevices();
+
+if (args.Length > 0 && args[0] == "capture")
+    return RunCapture(args);
 
 if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
 {
     Console.WriteLine("PadForge CLI");
     Console.WriteLine("  (no args)             run the virtual-pad output smoke test");
     Console.WriteLine("  import <file.rewasd>  parse and summarise a reWASD profile");
+    Console.WriteLine("  devices               list keyboards/mice seen by the Interception driver");
+    Console.WriteLine("  capture [sec] [--hide]  print raw input for N seconds; --hide swallows it");
     return 0;
 }
 
@@ -88,6 +99,135 @@ static int RunImport(string[] args)
         Console.WriteLine($"  mask {group.Key,2}  {maskText,-32} -> {target}");
     }
 
+    return 0;
+}
+
+// Lists the devices Interception can see. This never sets a filter, so nothing is
+// intercepted and no input is swallowed — safe to run at any time.
+static int RunDevices()
+{
+    InterceptionInput input;
+    try
+    {
+        input = InterceptionInput.Open();
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("Could not open the Interception driver.");
+        Console.WriteLine("  " + ex.GetType().Name + ": " + ex.Message);
+        return 1;
+    }
+
+    using (input)
+    {
+        Console.WriteLine("interception.dll : " + InterceptionApi.LoadedPath);
+        Console.WriteLine();
+
+        Console.WriteLine($"keyboards ({input.Keyboards.Count}):");
+        foreach (var device in input.Keyboards)
+            Console.WriteLine($"  #{device,-2} {Shorten(input.HardwareId(device))}");
+
+        Console.WriteLine($"mice ({input.Mice.Count}):");
+        foreach (var device in input.Mice)
+            Console.WriteLine($"  #{device,-2} {Shorten(input.HardwareId(device))}");
+
+        Console.WriteLine();
+        Console.WriteLine("Ids run 1-10 for keyboards and 11-20 for mice. A physical keyboard and");
+        Console.WriteLine("mouse normally show up as #1 and #11 — anything else is a virtual device");
+        Console.WriteLine("from Logitech G HUB, reWASD, or similar, and the game can still see it.");
+    }
+    return 0;
+
+    static string Shorten(string id)
+    {
+        if (string.IsNullOrEmpty(id))
+            return "(no hardware id)";
+        // The tail carries the VID/PID; the full \\?\HID#...\ path is long and noisy.
+        int cut = id.LastIndexOf('#');
+        return cut >= 0 && cut + 1 < id.Length ? id[(cut + 1)..] : id;
+    }
+}
+
+// Prints raw input for a few seconds. With --hide it swallows everything, which is
+// the experiment that tells us whether the game watched the real keyboard/mouse.
+static int RunCapture(string[] args)
+{
+    double seconds = 10.0;
+    bool hide = false;
+
+    for (int i = 1; i < args.Length; i++)
+    {
+        if (args[i] == "--hide")
+            hide = true;
+        else if (double.TryParse(args[i], out var parsed))
+            seconds = parsed;
+    }
+
+    InterceptionInput input;
+    try
+    {
+        input = InterceptionInput.Open();
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("Could not open the Interception driver.");
+        Console.WriteLine("  " + ex.GetType().Name + ": " + ex.Message);
+        return 1;
+    }
+
+    using (input)
+    {
+        input.HideMouse = hide;
+        input.HideKeyboard = hide;
+        input.StartCapturing();
+
+        Console.WriteLine($"Capturing for {seconds:0.#}s  (hide={hide}).");
+        if (hide)
+            Console.WriteLine("Input is being swallowed: the desktop mouse/keyboard will not respond.");
+        Console.WriteLine("Press keys / move the mouse to see events. Ctrl+C stops early.");
+        Console.WriteLine();
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var batch = new List<InputEvent>();
+        long total = 0, moves = 0;
+        long sumX = 0, sumY = 0;
+        double nextSummary = 1.0;
+
+        while (clock.Elapsed.TotalSeconds < seconds)
+        {
+            batch.Clear();
+            int count = input.Poll(batch);
+            total += count;
+
+            foreach (var ev in batch)
+            {
+                if (ev.Kind == InputKind.MouseMove)
+                {
+                    moves++;
+                    sumX += ev.X;
+                    sumY += ev.Y;
+                    continue; // mouse motion is far too frequent to print line by line
+                }
+                Console.WriteLine(ev);
+            }
+
+            double now = clock.Elapsed.TotalSeconds;
+            if (now >= nextSummary)
+            {
+                Console.WriteLine($"[{now,5:0.0}s] moves={moves,6}  net dx={sumX,7} dy={sumY,7}");
+                moves = 0;
+                sumX = 0;
+                sumY = 0;
+                nextSummary += 1.0;
+            }
+
+            if (count == 0)
+                Thread.Sleep(1);
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"Done — {total} raw events in {seconds:0.#}s.");
+    }
     return 0;
 }
 

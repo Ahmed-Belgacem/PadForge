@@ -13,6 +13,9 @@ using PadForge.Core.Rewasd;
 if (args.Length > 0 && (args[0] == "import" || args[0] == "inspect"))
     return RunImport(args);
 
+if (args.Length > 0 && args[0] == "audit")
+    return RunAudit(args);
+
 if (args.Length > 0 && args[0] == "devices")
     return RunDevices();
 
@@ -27,9 +30,10 @@ if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
     Console.WriteLine("PadForge CLI");
     Console.WriteLine("  (no args)             run the virtual-pad output smoke test");
     Console.WriteLine("  import <file.rewasd>  parse and summarise a reWASD profile");
+    Console.WriteLine("  audit <file.rewasd>   show what the config asks for and what PadForge honours");
     Console.WriteLine("  devices               list keyboards/mice seen by the Interception driver");
     Console.WriteLine("  capture [sec] [--hide]  print raw input for N seconds; --hide swallows it");
-        Console.WriteLine("  run <file.rewasd> [sec] [--no-hide-mouse] [--dry-run]");
+        Console.WriteLine("  run <file.rewasd> [sec] [--no-hide-mouse] [--dry-run] [--trace <file>]");
     Console.WriteLine("                        run the profile: driver input -> virtual pad");
     return 0;
 }
@@ -74,7 +78,10 @@ static int RunImport(string[] args)
     Console.WriteLine();
     Console.WriteLine($"shifts ({p.Shifts.Count}):");
     foreach (var s in p.Shifts)
-        Console.WriteLine($"  #{s.Id}  {s.Description}  ({s.Type})");
+        Console.WriteLine($"  #{s.Id}  {s.Description}  ({s.Type})" +
+                          (s.UnheritableMasks.Count > 0
+                              ? $"   inherits base except masks: {string.Join(",", s.UnheritableMasks)}"
+                              : ""));
 
     Console.WriteLine();
     Console.WriteLine($"masks ({p.Masks.Count}):");
@@ -108,6 +115,204 @@ static int RunImport(string[] args)
 
     return 0;
 }
+
+// Reports, mapping by mapping, whether PadForge honours what the config asks for.
+// "Import a config" should mean "behaves like reWASD", so anything skipped has to
+// show up here with a reason rather than quietly doing nothing.
+static int RunAudit(string[] args)
+{
+    if (args.Length < 2)
+    {
+        Console.WriteLine("usage: audit <file.rewasd>");
+        return 2;
+    }
+
+    string path = args[1];
+    if (!File.Exists(path))
+    {
+        Console.WriteLine("file not found: " + path);
+        return 2;
+    }
+
+    RewasdProfile p;
+    try
+    {
+        p = RewasdProfileLoader.Load(path);
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("could not parse: " + ex.GetType().Name + ": " + ex.Message);
+        return 1;
+    }
+
+    var runtime = ProfileRuntime.Build(p, path);
+
+    Console.WriteLine("=== PadForge audit ===");
+    Console.WriteLine("what the config asks for, and what PadForge honours");
+    Console.WriteLine();
+    Console.WriteLine($"file         : {path}");
+    Console.WriteLine($"config       : {p.AppName}   by {p.Author ?? "(no author)"}");
+    Console.WriteLine($"written by   : reWASD {p.AppVersion}   (schema {p.SchemaVersion})");
+
+    // ---- layers ----
+    Console.WriteLine();
+    Console.WriteLine($"layers ({runtime.Layers.Count}):");
+    foreach (var layer in runtime.Layers.Values.OrderBy(l => l.Id))
+    {
+        string label = layer.Id == ProfileRuntime.BaseLayer
+            ? "base"
+            : runtime.ShiftDescription(layer.Id);
+        Console.WriteLine($"  layer {layer.Id}  {label,-7} " +
+                          (layer.IsPassthrough
+                              ? "passes everything through"
+                              : "remaps to the pad"));
+
+        var shift = p.Shifts.FirstOrDefault(s => s.Id == layer.Id);
+        if (shift is not null && layer.Id != ProfileRuntime.BaseLayer)
+        {
+            Console.WriteLine(shift.UnheritableMasks.Count == 0
+                ? "      takes every base-layer mapping it does not override"
+                : "      inherits the base layer except masks " + string.Join(",", shift.UnheritableMasks));
+        }
+
+        if (layer.Stick is not null)
+        {
+            var s = layer.Stick;
+            Console.WriteLine($"      mouse to right stick: scaleX={s.ScaleFactorX} scaleY={s.ScaleFactorY} " +
+                              $"smoothing={s.Smoothing} noiseFilter={s.NoiseFilter}");
+            if (s.InheritedFields.Count > 0)
+                Console.WriteLine("      fields the config leaves unset, taken from the base layer: " +
+                                  string.Join(", ", s.InheritedFields));
+        }
+
+        Console.WriteLine($"      watching {Plural(layer.Keys.Count, "key")} and {Plural(layer.MouseButtons.Count, "mouse button")}");
+    }
+
+    // ---- every mapping: honoured or explained ----
+    int honoured = 0;
+    int unmapRules = 0;
+    var skipped = new List<(string Reason, string Input, string Target, int Layer)>();
+    var additive = new List<string>();
+    var activators = new SortedDictionary<string, int>();
+
+    foreach (var m in p.Mappings)
+    {
+        if (m.Activator is { } act)
+        {
+            string key = act.Type + "/" + (act.Mode ?? "-");
+            activators.TryGetValue(key, out int n);
+            activators[key] = n + 1;
+        }
+
+        if (m.MaskId is null)
+        {
+            unmapRules++;   // "hide this physical input" record
+            continue;
+        }
+
+        var mask = p.MaskById(m.MaskId.Value);
+        bool fromMouseStick = mask is not null && ProfileRuntime.IsMouseStickDirection(mask);
+
+        foreach (var a in m.Gamepad)
+        {
+            string? reason = TargetGap(a, fromMouseStick);
+            if (reason is not null)
+                skipped.Add((reason, InputName(mask), a.ToString() ?? "-", m.ShiftId ?? 0));
+            else
+                honoured++;
+
+            if (reason is null && a.ButtonId is >= 47 and <= 50 && !a.Absolute)
+            {
+                additive.Add($"layer {m.ShiftId ?? 0}  {InputName(mask)}  ->  {a} " +
+                             $"({a.Value} of {32767}, {a.Value * 100.0 / 32767:0.0}% of full travel)");
+            }
+        }
+
+        if (m.Gamepad.Count == 0 && m.JumpToLayer is null)
+            skipped.Add(("the config gives this input no target at all", InputName(mask), "(nothing)", m.ShiftId ?? 0));
+    }
+
+    Console.WriteLine();
+    Console.WriteLine("mappings:");
+    Console.WriteLine($"  honoured             : {honoured} pad targets");
+    Console.WriteLine($"  hidden inputs        : {unmapRules} records reWASD stores to keep a remapped key/mouse");
+    Console.WriteLine("                         input away from the game; PadForge hides it per layer by itself");
+    if (skipped.Count == 0)
+    {
+        Console.WriteLine("  not honoured         : none");
+    }
+    else
+    {
+        Console.WriteLine($"  not honoured         : {skipped.Count}");
+        foreach (var group in skipped.GroupBy(s => s.Reason))
+        {
+            Console.WriteLine("      " + group.Key);
+            foreach (var pair in group.GroupBy(s => s.Input + "  ->  " + s.Target))
+            {
+                var layers = string.Join(",", group
+                    .Where(x => x.Input + "  ->  " + x.Target == pair.Key)
+                    .Select(x => x.Layer)
+                    .Distinct()
+                    .OrderBy(x => x));
+                Console.WriteLine($"        {pair.Count(),2} x  {pair.Key}   (layer {layers})");
+            }
+        }
+    }
+
+    if (additive.Count > 0)
+    {
+        Console.WriteLine();
+        Console.WriteLine("added on top of the mouse (recoil-style stick bias):");
+        foreach (var line in additive)
+            Console.WriteLine("  " + line);
+    }
+
+    if (activators.Count > 0)
+    {
+        Console.WriteLine();
+        Console.WriteLine("activators:");
+        foreach (var kv in activators)
+            Console.WriteLine($"  {kv.Value,3} x {kv.Key}");
+        Console.WriteLine("      single/hold_until_release = active while the input is down");
+        Console.WriteLine("      release/onetime           = the layer exits when the input comes up");
+        Console.WriteLine("      params.macro              = one input driving several pad targets");
+    }
+
+    Console.WriteLine();
+    Console.WriteLine("mouse to right stick:");
+    Console.WriteLine("  the config's own numbers drive it: scale factors, smoothing, noise filter and");
+    Console.WriteLine("  the response curve. reWASD does not publish its transfer function, so the exact");
+    Console.WriteLine("  mouse-count to deflection step is PadForge's model of it — that is the one part");
+    Console.WriteLine("  of the feel that may need calibrating against reWASD.");
+
+    Console.WriteLine();
+    Console.WriteLine("done.");
+
+    return 0;
+}
+
+/// <summary>Why a pad target cannot be honoured, or null when it can.</summary>
+static string? TargetGap(RewasdGamepadAction a, bool fromMouseStick) => a.ButtonId switch
+{
+    1 or 2 or 3 or 4 or 5 or 6 or 9 or 10 => null,          // face/shoulder/stick buttons
+    33 or 34 or 35 or 36 => null,                            // d-pad
+    40 or 41 or 42 or 43 => null,                            // left stick directions
+    51 or 55 => null,                                        // triggers
+    47 or 48 or 49 or 50 when fromMouseStick =>
+        "reWASD's own mouse-movement wiring; PadForge's mouse-to-stick converter drives this axis",
+    47 or 48 or 49 or 50 => null,                            // right stick from a real input
+    _ => "no PadForge binding for gamepad target id " + a.ButtonId,
+};
+
+static string InputName(RewasdMask? mask)
+{
+    if (mask is null)
+        return "(unknown mask)";
+    string text = string.Join("+", mask.Set);
+    return mask.Set.Count > 1 ? text + " (composite)" : text;
+}
+
+static string Plural(int n, string word) => n + " " + word + (n == 1 ? "" : "s");
 
 // Lists the devices Interception can see. This never sets a filter, so nothing is
 // intercepted and no input is swallowed — safe to run at any time.
@@ -245,7 +450,8 @@ static void PrintStick(string label, MouseStickSettings? s)
         Console.WriteLine($"  {label}: (none)");
         return;
     }
-    Console.WriteLine($"  {label}: smoothing={s.Smoothing} noiseFilter={s.NoiseFilter} scaleX={s.ScaleFactorX} scaleY={s.ScaleFactorY}");
+    Console.WriteLine($"  {label}: smoothing={s.Smoothing} noiseFilter={s.NoiseFilter} scaleX={s.ScaleFactorX} scaleY={s.ScaleFactorY}" +
+                      (s.InheritedFields.Count > 0 ? "   [inherited: " + string.Join(",", s.InheritedFields) + "]" : ""));
     if (s.CurveX.Count > 0)
         Console.WriteLine("      curve X: " + string.Join(", ", s.CurveX.Select(c => $"{c.Value}@{c.Travel}")));
     if (s.CurveY.Count > 0)
@@ -256,7 +462,7 @@ static int RunProfile(string[] args)
 {
     if (args.Length < 2)
     {
-        Console.WriteLine("usage: run <file.rewasd> [seconds] [--no-hide-mouse] [--verbose]");
+        Console.WriteLine("usage: run <file.rewasd> [seconds] [--no-hide-mouse] [--dry-run] [--trace <file>]");
         return 2;
     }
 
@@ -264,6 +470,7 @@ static int RunProfile(string[] args)
     double seconds = 0;          // 0 = run until Ctrl+C
     bool hideMouse = true;
     bool dryRun = false;
+    string? tracePath = null;
 
     for (int i = 2; i < args.Length; i++)
     {
@@ -274,6 +481,10 @@ static int RunProfile(string[] args)
                 break;
             case "--dry-run":
                 dryRun = true;
+                break;
+            case "--trace":
+                if (i + 1 < args.Length)
+                    tracePath = args[++i];
                 break;
             default:
                 if (double.TryParse(args[i], out var parsed))
@@ -342,6 +553,21 @@ static int RunProfile(string[] args)
             using var engine = new RemapEngine(runtime, pad, input) { HideMouse = hideMouse };
             using var cts = new CancellationTokenSource();
 
+            StreamWriter? trace = null;
+            if (tracePath is not null)
+            {
+                try
+                {
+                    trace = new StreamWriter(tracePath, append: false) { AutoFlush = true };
+                    engine.Trace = trace;
+                    Console.WriteLine("tracing to " + Path.GetFullPath(tracePath));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("could not open the trace file: " + ex.Message);
+                }
+            }
+
             Console.CancelKeyPress += (_, e) =>
             {
                 e.Cancel = true;   // stop the loop ourselves, don't kill the process
@@ -361,13 +587,15 @@ static int RunProfile(string[] args)
             Console.WriteLine("Running. Mapped keys — and the mouse — are hidden from Windows and the game");
             Console.WriteLine("while a remapping layer is active, and handed straight back in the off layer.");
             Console.WriteLine(hideMouse
-                ? "To get your cursor back: press the config's off key (hold 0 / Home), or Ctrl+C here."
+                ? "To get your cursor back: press the config's off key (0 / Home) to toggle remapping off, or Ctrl+C here."
                 : "(--no-hide-mouse: the real mouse is left alone and does not feed the stick.)");
             if (seconds > 0)
                 Console.WriteLine($"Will stop after {seconds:0.#}s.");
             Console.WriteLine();
 
             engine.Run(cts.Token);
+
+            trace?.Dispose();
 
             Console.WriteLine();
             Console.WriteLine("Stopped. Input handed back to Windows.");

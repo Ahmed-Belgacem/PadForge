@@ -8,6 +8,7 @@ public enum BindKind
     Button,
     Trigger,
     StickDirection,
+    StickBias,
     JumpLayer,
 }
 
@@ -25,17 +26,39 @@ public sealed class PadBinding
     public int Dy { get; init; }
     public int TargetLayer { get; init; }
 
+    /// <summary>Deflection for a <see cref="BindKind.StickBias"/>, in axis units.</summary>
+    public int Value { get; init; }
+
+    /// <summary>
+    /// For <see cref="BindKind.StickBias"/>: true = put the stick here, false = add
+    /// this deflection on top of whatever else is already driving the axis.
+    /// </summary>
+    public bool Absolute { get; init; }
+
     public static PadBinding Btn(PadButton b) => new() { Kind = BindKind.Button, Button = b };
     public static PadBinding Trig(PadAxis a) => new() { Kind = BindKind.Trigger, Axis = a };
     public static PadBinding Dir(PadAxis axis, int dx, int dy)
         => new() { Kind = BindKind.StickDirection, Axis = axis, Dx = dx, Dy = dy };
+    public static PadBinding Bias(PadAxis axis, int dx, int dy, int value, bool absolute)
+        => new()
+        {
+            Kind = BindKind.StickBias,
+            Axis = axis,
+            Dx = dx,
+            Dy = dy,
+            Value = value,
+            Absolute = absolute,
+        };
     public static PadBinding Jump(int layer) => new() { Kind = BindKind.JumpLayer, TargetLayer = layer };
+
+    private string Sign => Dx != 0 ? (Dx > 0 ? "+" : "-") : (Dy > 0 ? "+" : "-");
 
     public override string ToString() => Kind switch
     {
         BindKind.Button => Button.ToString(),
         BindKind.Trigger => Axis + " (trigger)",
-        BindKind.StickDirection => $"{Axis} {(Dx != 0 ? (Dx > 0 ? "+" : "-") : (Dy > 0 ? "+" : "-"))}",
+        BindKind.StickDirection => $"{Axis} {Sign}",
+        BindKind.StickBias => $"{Axis} {Sign}{Value}{(Absolute ? " (absolute)" : " (added)")}",
         BindKind.JumpLayer => "-> layer " + TargetLayer,
         _ => "?",
     };

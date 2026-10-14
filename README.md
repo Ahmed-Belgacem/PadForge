@@ -48,6 +48,7 @@ PadForge/
    │  │  ├─ ResponseCurve.cs        stick curve, from the config's own points
    │  │  ├─ MouseStickConverter.cs  mouse -> right stick
    │  │  ├─ Bindings.cs             PadBinding / ProfileLayer
+   │  │  ├─ PadSnapshot.cs          a copy of the pad state, for a UI
    │  │  ├─ ProfileRuntime.cs       a .rewasd resolved into layers
    │  │  └─ RemapEngine.cs          the run loop
    │  ├─ Output/
@@ -73,6 +74,13 @@ C:\Users\FSOS\.dotnet\dotnet.exe run --project .\src\PadForge.Cli -c Release -- 
 It prints the shifts (layers), masks, mappings, and the mouse→stick tuning
 (scale factors, smoothing, noise filter, response curve) per layer.
 
+To see **what the config asks for and what PadForge does with it** — including
+anything it deliberately does not re-apply, and why:
+
+```powershell
+C:\Users\FSOS\.dotnet\dotnet.exe run --project .\src\PadForge.Cli -c Release -- audit "C:\path\to\profile.rewasd"
+```
+
 ## Running a profile
 
 ```powershell
@@ -92,6 +100,7 @@ is treated as passthrough, which is how the real mouse and keyboard come back.
 |---|---|
 | `--dry-run` | print the resolved layers and exit |
 | `--no-hide-mouse` | leave the real mouse alone (it then does not feed the stick either) |
+| `--trace <file>` | write one line a second, plus every layer change, to a file |
 | `<seconds>` | stop automatically after N seconds |
 
 Stop with **Ctrl+C**, which hands all input back to Windows.
@@ -124,6 +133,23 @@ What is on screen:
 - **Pad buttons.** Lit while the engine is pressing them; faint when the profile
   never uses them.
 - **Traffic.** Events in, how many the engine held, what share that is, and the rate.
+- **Trace file: on/off.** Turn it on before Start and PadForge writes a trace to
+  `%LOCALAPPDATA%\PadForge\trace-<timestamp>.txt`: one line a second with the active
+  layer, the event counters and both stick values, plus a line every time the layer
+  changes. The file opens with what the profile resolved to, so a run can be read
+  back without the config next to it.
+
+### Turning it off
+
+Press the key the profile uses to switch remapping off — **`0`** (or **Home**) in the
+reference config — and the engine hands everything back: the real mouse and keyboard
+work normally and the pad goes neutral. Press it again to turn remapping back on.
+The window reads that key out of the profile and shows it under the layer list.
+
+That is a **toggle**, not a hold. reWASD records the off key as "hold to turn off"
+plus a "jump back" rule inside the off layer; as a toggle the second press is what
+brings remapping back, which is what the key effectively does in reWASD and what the
+old AutoHotkey build did.
 
 ### The stop hotkey
 
@@ -133,9 +159,33 @@ profile maps — normally **F9**, then F10, F11, F12, F8 — and shows it in the
 It works because the engine only swallows what the active layer knows about, so an
 unmapped key always reaches Windows and the hotkey fires.
 
-The profile's own "off" layer still works as well: in the reference config, hold `0`.
+The profile's own off key still works as well: in the reference config, `0` (or Home).
 
 If the app ever exits unexpectedly it writes `padforge-crash.log` next to the exe.
+
+## How faithfully does it follow a config?
+
+The rule is: **the `.rewasd` file is the settings.** There is no second PadForge
+config; importing a profile means behaving like reWASD does with that profile. Where
+the two can differ, `audit` says so out loud instead of quietly doing nothing.
+
+What the reference config (`!vortex1M-BO7 & WZ`) exercised, and what was done:
+
+| In the config | What PadForge does |
+|---|---|
+| 4 shifts, mappings tagged `condition.shiftId` | one layer per shift; the base layer's jump bindings decide which is active |
+| shifts inherit the base layer, minus `unheritableMasks` | inherited the same way, with the shift's own mappings overriding. This is what keeps the ADS layer swallowing the one mask it does not redefine |
+| "hold to enter" activators (`RMB` → ADS, `X2` → para) | hold, as written |
+| the off layer (`0` / Home) | toggle, see above |
+| multiple targets from one input (`X` → LB + RB) | both, from one press |
+| `RightStickDown value:1966 absolute:false` on LMB in ADS | a recoil pull-down added on top of the mouse, at 1966 of 32767 |
+| per-shift mouse→stick settings that leave fields out (para sets `scaleFactorX` and not `scaleFactorY`) | the missing fields inherit the base layer's, so para keeps 700 |
+| `ButtonId 47..50` fed by `MouseStickUp/Down/Left/Right` masks | not re-applied: that is reWASD's own mouse wiring, and PadForge's converter already drives the right stick |
+
+The one thing that is a **model rather than a port** is the mouse-count → stick
+deflection step. reWASD does not publish its transfer function, so PadForge builds
+one out of the config's own numbers (scale factors, smoothing, noise filter, response
+curve) — see `MouseStickConverter`. If the feel is off, that is the part to calibrate.
 
 ## Build & run
 
@@ -164,6 +214,7 @@ with `-p:InterceptionSource=<path>`, or set `PADFORGE_INTERCEPTION_DLL` at run t
 - [x] **M2** — profile runtime: layers (`condition.shiftId`), masks, per-layer bindings, per-layer mouse-stick settings
 - [x] **M3** — `run`: drive the pad from the imported profile (mouse→right stick, keys→buttons, mapped inputs swallowed)
 - [x] **M4** — WPF GUI: pick a profile, Start/Stop, live layer + stick + traffic readout, no CLI needed
+- [x] **M4b** — config fidelity: layer inheritance (`unheritableMasks`), the off key as a toggle, additive stick bias (recoil), stick-setting inheritance, and `audit` to prove what is honoured
 - [ ] **M5** — run as a Windows service, per-game profile switching, DualShock/DualSense output
 
 ## Ground rules

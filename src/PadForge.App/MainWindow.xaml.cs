@@ -56,6 +56,8 @@ public partial class MainWindow : Window
     private int _hotkeyId;
     private bool _hotkeyRegistered;
 
+    private StreamWriter? _trace;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -115,6 +117,8 @@ public partial class MainWindow : Window
     }
 
     // ---- profile ----
+
+    private void OnToggleTrace(object sender, RoutedEventArgs e) => _vm.TraceEnabled = !_vm.TraceEnabled;
 
     private void OnOpenProfile(object sender, RoutedEventArgs e)
     {
@@ -210,6 +214,9 @@ public partial class MainWindow : Window
         _engine = engine;
         _cts = new CancellationTokenSource();
 
+        if (_vm.TraceEnabled)
+            engine.Trace = OpenTrace(_runtime);
+
         engine.LayerChanged += (id, _) => Dispatcher.BeginInvoke(() =>
         {
             if (_runtime is not null)
@@ -217,8 +224,11 @@ public partial class MainWindow : Window
         });
 
         engine.Started += () => Dispatcher.BeginInvoke(() =>
+        {
+            string toggle = string.IsNullOrEmpty(_vm.ToggleHint) ? "" : "  " + _vm.ToggleHint;
             _vm.StatusText = "Capturing. Every key and mouse move this layer maps is held by PadForge " +
-                             "and never reaches Windows or the game. Everything else passes through.");
+                             "and never reaches Windows or the game. Everything else passes through." + toggle;
+        });
 
         _vm.IsRunning = true;
         _vm.StatusText = "Starting…";
@@ -256,6 +266,7 @@ public partial class MainWindow : Window
         try { _engine?.Dispose(); } catch { /* already gone */ }
         try { _pad?.Dispose(); } catch { /* already gone */ }
         try { _input?.Dispose(); } catch { /* already gone */ }
+        CloseTrace();
 
         _engine = null;
         _pad = null;
@@ -267,6 +278,69 @@ public partial class MainWindow : Window
         _vm.IsRunning = false;
         _vm.Reset();
         _vm.StatusText = "Stopped. Every key and the mouse are back with Windows.";
+    }
+
+    // ---- trace ----
+
+    /// <summary>
+    /// Opens a trace file under %LOCALAPPDATA%\PadForge and returns it as the
+    /// engine's sink. The file starts with what the profile resolved to, so a run
+    /// can be read back without the config next to it.
+    /// </summary>
+    private StreamWriter OpenTrace(ProfileRuntime runtime)
+    {
+        string folder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "PadForge");
+        Directory.CreateDirectory(folder);
+
+        string file = Path.Combine(folder, $"trace-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+        var writer = new StreamWriter(file, append: false) { AutoFlush = true };
+
+        writer.WriteLine("PadForge trace");
+        writer.WriteLine("profile : " + runtime.Name);
+        writer.WriteLine("file    : " + runtime.SourcePath);
+        writer.WriteLine("started : " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+        writer.WriteLine();
+
+        foreach (var layer in runtime.Layers.Values.OrderBy(l => l.Id))
+        {
+            string label = layer.Id == ProfileRuntime.BaseLayer
+                ? "base"
+                : runtime.ShiftDescription(layer.Id);
+
+            writer.WriteLine(
+                $"layer {layer.Id} ({label})  " +
+                (layer.IsPassthrough ? "passes everything through" : "remaps to the pad") +
+                $"  keys={layer.Keys.Count} mouse={layer.MouseButtons.Count}" +
+                (layer.Stick is { } s
+                    ? $"  stick scaleX={s.ScaleFactorX} scaleY={s.ScaleFactorY} " +
+                      $"smoothing={s.Smoothing} noise={s.NoiseFilter}"
+                    : ""));
+        }
+
+        writer.WriteLine();
+        writer.WriteLine("  ms  what happened");
+
+        _trace = writer;
+        _vm.TracePath = file;
+        return writer;
+    }
+
+    private void CloseTrace()
+    {
+        if (_trace is null)
+            return;
+
+        try
+        {
+            _trace.WriteLine();
+            _trace.WriteLine("stopped : " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            _trace.Dispose();
+        }
+        catch { /* the run is over either way */ }
+
+        _trace = null;
     }
 
     // ---- stop hotkey ----

@@ -165,6 +165,56 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public Visibility HintVisibility
         => string.IsNullOrEmpty(_hintText) ? Visibility.Collapsed : Visibility.Visible;
 
+    /// <summary>How to turn remapping off and on again, read from the profile itself.</summary>
+    private string _toggleHint = "";
+    public string ToggleHint
+    {
+        get => _toggleHint;
+        private set
+        {
+            if (_toggleHint == value) return;
+            _toggleHint = value;
+            Raise();
+            Raise(nameof(ToggleHintVisibility));
+        }
+    }
+
+    public Visibility ToggleHintVisibility
+        => string.IsNullOrEmpty(_toggleHint) ? Visibility.Collapsed : Visibility.Visible;
+
+    // ---- trace ----
+
+    private bool _traceEnabled;
+    public bool TraceEnabled
+    {
+        get => _traceEnabled;
+        set
+        {
+            if (_traceEnabled == value) return;
+            _traceEnabled = value;
+            Raise();
+            Raise(nameof(TraceText));
+        }
+    }
+
+    public string TraceText => _traceEnabled ? "Trace file: on" : "Trace file: off";
+
+    private string _tracePath = "";
+    public string TracePath
+    {
+        get => _tracePath;
+        set
+        {
+            if (_tracePath == value) return;
+            _tracePath = value;
+            Raise();
+            Raise(nameof(TraceVisibility));
+        }
+    }
+
+    public Visibility TraceVisibility
+        => string.IsNullOrEmpty(_tracePath) ? Visibility.Collapsed : Visibility.Visible;
+
     // ---- live layer ----
 
     private string _activeTitle = "—";
@@ -227,6 +277,25 @@ public sealed class MainViewModel : INotifyPropertyChanged
         foreach (var cell in Buttons)
             cell.IsMapped = mapped.Contains(cell.Button);
 
+        // The keys that switch remapping off, straight out of the profile, so the
+        // window can say which key it is instead of the user having to guess.
+        var toggles = new List<string>();
+        foreach (var (key, bindings) in runtime.Layer(ProfileRuntime.BaseLayer).Keys)
+        {
+            foreach (var b in bindings)
+            {
+                if (b.Kind != BindKind.JumpLayer)
+                    continue;
+                if (runtime.TryLayer(b.TargetLayer, out var target) && target.IsPassthrough)
+                    toggles.Add(ProfileRuntime.KeyName(key));
+            }
+        }
+
+        ToggleHint = toggles.Count == 0
+            ? ""
+            : "Press " + string.Join(" or ", toggles.Distinct()) +
+              " to turn remapping off, and again to turn it back on.";
+
         Layers.Clear();
         foreach (var layer in runtime.Layers.Values.OrderBy(l => l.Id))
         {
@@ -250,7 +319,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private static string DescribeLayer(ProfileLayer layer)
     {
         if (layer.IsPassthrough)
-            return "passthrough — nothing remapped";
+            return "everything passes through";
 
         int keys = layer.Keys.Count;
         int mouse = layer.MouseButtons.Count;

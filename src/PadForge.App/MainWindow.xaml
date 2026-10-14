@@ -207,6 +207,11 @@
                         Margin="0,12,0,0" Content="Open a profile…"
                         Click="OnOpenProfile"/>
 
+                <Button Style="{StaticResource ActionGhost}" HorizontalAlignment="Left"
+                        Margin="0,8,0,0" Content="{Binding TraceText}"
+                        IsEnabled="{Binding CanStart}"
+                        Click="OnToggleTrace"/>
+
                 <TextBlock Style="{StaticResource Field}" Text="Layers" Margin="0,26,0,8"/>
 
                 <ItemsControl ItemsSource="{Binding Layers}"
@@ -220,6 +225,10 @@
                             Background="{StaticResource Pass}" VerticalAlignment="Center"/>
                     <TextBlock Style="{StaticResource Field}" Margin="7,0,0,0" Text="passed through"/>
                 </StackPanel>
+
+                <TextBlock Style="{StaticResource Field}" Margin="0,14,0,0" TextWrapping="Wrap"
+                           Text="{Binding ToggleHint}"
+                           Visibility="{Binding ToggleHintVisibility}"/>
             </StackPanel>
 
             <!-- instrument -->
@@ -390,11 +399,20 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Style="{StaticResource Subtle}" Text="{Binding StatusText}"
                            TextWrapping="Wrap" VerticalAlignment="Center"/>
-                <Border Grid.Column="1" Style="{StaticResource KeyHint}" Margin="14,0,0,0"
-                        VerticalAlignment="Center"
-                        Visibility="{Binding HintVisibility}">
-                    <TextBlock Style="{StaticResource Data}" FontSize="11" Text="{Binding HintText}"/>
-                </Border>
+                <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Data}" FontSize="10.5"
+                               Foreground="{StaticResource InkFaint}"
+                               HorizontalAlignment="Right" TextWrapping="Wrap" MaxWidth="400"
+                               Margin="0,0,0,6"
+                               Visibility="{Binding TraceVisibility}">
+                        <Run Text="Trace: "/><Run Text="{Binding TracePath}"/>
+                    </TextBlock>
+                    <Border Style="{StaticResource KeyHint}" HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding HintVisibility}">
+                        <TextBlock Style="{StaticResource Data}" FontSize="11" Text="{Binding HintText}"/>
+                    </Border>
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

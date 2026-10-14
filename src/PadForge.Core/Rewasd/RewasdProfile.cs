@@ -48,12 +48,45 @@ public sealed record RewasdMask(int Id, IReadOnlyList<RewasdBinding> Set)
 }
 
 /// <summary>A layer ("shift"). 1 = default/OFF, others are activated by a mapping.</summary>
-public sealed record RewasdShift(int Id, string Type, string Description);
+/// <param name="Id">Shift id; 0 (null shiftId in mappings) is the base layer.</param>
+/// <param name="Type">reWASD's shift kind, "default" in every config seen so far.</param>
+/// <param name="Description">Author's label — "OFF", "ADS", "para" in the reference config.</param>
+/// <param name="UnheritableMasks">
+/// Masks whose base-layer mappings do <b>not</b> carry into this shift. reWASD
+/// layers inherit the base layer; this list is what a shift opts out of. The OFF
+/// layer lists almost every mask here, which is exactly why it remaps nothing.
+/// </param>
+public sealed record RewasdShift(
+    int Id,
+    string Type,
+    string Description,
+    IReadOnlyList<int> UnheritableMasks)
+{
+    /// <summary>True when a base-layer mapping for this mask carries into the shift.</summary>
+    public bool InheritsMask(int maskId) => !UnheritableMasks.Contains(maskId);
+}
 
 public sealed record RewasdActivator(string Type, string? Mode);
 
-/// <summary>A target on the virtual gamepad (button or stick direction).</summary>
-public sealed record RewasdGamepadAction(int ButtonId, string? Description)
+/// <summary>
+/// A target on the virtual gamepad (button, trigger, or stick direction).
+/// </summary>
+/// <param name="ButtonId">reWASD's gamepad id (55 = right trigger, 48 = right stick down…).</param>
+/// <param name="Description">reWASD's own label for the target.</param>
+/// <param name="Value">
+/// Deflection for stick-direction targets, as signed-16 axis units. 32767 when the
+/// config asks for full deflection; 1966 on the reference config's ADS recoil bias.
+/// </param>
+/// <param name="Absolute">
+/// <c>absolute: true</c> means "put the stick here", <c>false</c> means "add this on
+/// top of whatever is already driving the stick". The only additive action in the
+/// reference config is the ADS recoil pull-down.
+/// </param>
+public sealed record RewasdGamepadAction(
+    int ButtonId,
+    string? Description,
+    int Value = 0,
+    bool Absolute = true)
 {
     public override string ToString()
         => Description ?? ("btnId " + ButtonId);
@@ -92,4 +125,11 @@ public sealed class MouseStickSettings
     public int ScaleFactorY { get; init; }
     public IReadOnlyList<RewasdCurvePoint> CurveX { get; init; } = Array.Empty<RewasdCurvePoint>();
     public IReadOnlyList<RewasdCurvePoint> CurveY { get; init; } = Array.Empty<RewasdCurvePoint>();
+
+    /// <summary>
+    /// Names of the fields this block did not state itself and took from the base
+    /// layer instead. Empty for the base block. Reported by <c>audit</c> so it is
+    /// visible which numbers came from the file and which were filled in.
+    /// </summary>
+    public IReadOnlyList<string> InheritedFields { get; init; } = Array.Empty<string>();
 }

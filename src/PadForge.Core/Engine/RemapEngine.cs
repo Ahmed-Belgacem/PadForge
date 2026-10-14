@@ -39,7 +39,17 @@ public sealed class RemapEngine : IDisposable
     private readonly bool[] _sentButtons = new bool[ButtonCount];
     private readonly short[] _sentAxes = new short[AxisCount];
 
+    private readonly Sticks _stickAccum = new();
+
     private int _layer = ProfileRuntime.BaseLayer;
+
+    /// <summary>
+    /// Set while the off (passthrough) layer is engaged by a key press. reWASD
+    /// records the off key as "hold to turn remapping off"; PadForge makes it a
+    /// toggle, so this holds the layer to return to and -1 means "not off".
+    /// </summary>
+    private int _offLayer = -1;
+
     private bool _disposed;
 
     public RemapEngine(ProfileRuntime profile, IVirtualPad pad, InterceptionInput input)
@@ -52,6 +62,12 @@ public sealed class RemapEngine : IDisposable
         // known state instead of inheriting whatever the last program left.
         Array.Fill(_sentAxes, short.MinValue);
     }
+
+    /// <summary>
+    /// Optional trace sink: one line a second, plus one per layer change, so a live
+    /// run can be read back afterwards. Null (the default) costs nothing.
+    /// </summary>
+    public TextWriter? Trace { get; set; }
 
     /// <summary>Master switch. Off = pass everything through and release the pad.</summary>
     public bool Enabled { get; set; } = true;
@@ -79,6 +95,7 @@ public sealed class RemapEngine : IDisposable
     private long _eventsSeen;
     private long _eventsSwallowed;
     private double _nextStatus;
+    private double _nowMs;
 
     /// <summary>Raised once the driver is capturing and the pad is live.</summary>
     public event Action? Started;
@@ -114,6 +131,7 @@ public sealed class RemapEngine : IDisposable
                     Handle(ev);
 
                 double now = clock.Elapsed.TotalMilliseconds;
+                _nowMs = now;
                 if (now - lastTick >= 1.0)
                 {
                     Tick(now - lastTick);
@@ -122,9 +140,13 @@ public sealed class RemapEngine : IDisposable
 
                 if (now >= _nextStatus)
                 {
-                    Status?.Invoke(
+                    string line =
                         $"layer={_layer} ({_profile.ShiftDescription(_layer)})  " +
-                        $"events={_eventsSeen} swallowed={_eventsSwallowed}");
+                        $"events={_eventsSeen} swallowed={_eventsSwallowed}  " +
+                        $"L={_wantAxes[(int)PadAxis.LeftStickX]},{_wantAxes[(int)PadAxis.LeftStickY]} " +
+                        $"R={_wantAxes[(int)PadAxis.RightStickX]},{_wantAxes[(int)PadAxis.RightStickY]}";
+                    Status?.Invoke(line);
+                    WriteTrace(line);
                     _nextStatus = now + 1000;
                 }
 
@@ -175,16 +197,51 @@ public sealed class RemapEngine : IDisposable
 
     private void SetKey(int key, bool down)
     {
+        bool was = IsDown(_keyDown, key);
         _keyDown[key] = down;
         _eventsSeen++;
+        if (down != was)
+            OnEdge(key, isMouse: false, down);
     }
 
     private void SetMouse(int id, bool down)
     {
         if (id == 0)
             return;
+        bool was = IsDown(_mouseDown, id);
         _mouseDown[id] = down;
         _eventsSeen++;
+        if (down != was)
+            OnEdge(id, isMouse: true, down);
+    }
+
+    /// <summary>
+    /// Press and release edges. Only the press edge matters here: the base layer's
+    /// jumps into the off layer are treated as a <b>toggle</b>, so one press turns
+    /// remapping off and the next press turns it back on. That is what the config
+    /// describes anyway — a base-layer jump into the OFF layer plus an in-layer jump
+    /// back — and because this fires only on a real edge, key auto-repeat cannot
+    /// flip it twice.
+    /// </summary>
+    private void OnEdge(int key, bool isMouse, bool down)
+    {
+        if (!down || !Enabled)
+            return;
+
+        var baseLayer = _profile.Layer(ProfileRuntime.BaseLayer);
+        var table = isMouse ? baseLayer.MouseButtons : baseLayer.Keys;
+        if (!table.TryGetValue(key, out var bindings))
+            return;
+
+        foreach (var b in bindings)
+        {
+            if (b.Kind != BindKind.JumpLayer)
+                continue;
+            if (!_profile.Layer(b.TargetLayer).IsPassthrough)
+                continue;
+
+            _offLayer = _offLayer == b.TargetLayer ? -1 : b.TargetLayer;
+        }
     }
 
     /// <summary>Decides, for one event, whether it never reaches Windows or the game.</summary>
@@ -218,11 +275,26 @@ public sealed class RemapEngine : IDisposable
         return swallow;
     }
 
+    /// <summary>
+    /// Writes one trace line, timed by the run loop's clock. Tracing must never be
+    /// what takes the engine down, so a dead sink is swallowed.
+    /// </summary>
+    private void WriteTrace(string text)
+    {
+        var sink = Trace;
+        if (sink is null)
+            return;
+
+        try { sink.WriteLine($"{_nowMs,9:0.0} ms  {text}"); }
+        catch { /* tracing is best effort */ }
+    }
+
     private void SetLayer(int layer)
     {
         if (layer == _layer)
             return;
         _layer = layer;
+        WriteTrace($"layer -> {layer} ({_profile.ShiftDescription(layer)})");
         LayerChanged?.Invoke(layer, _profile.Layer(layer));
     }
 
@@ -236,19 +308,29 @@ public sealed class RemapEngine : IDisposable
     {
         if (!Enabled)
         {
+            _offLayer = -1;
             SetLayer(ProfileRuntime.BaseLayer);
+            return;
+        }
+
+        // The toggle beats everything: off means off, whatever else is held.
+        if (_offLayer >= 0)
+        {
+            SetLayer(_offLayer);
             return;
         }
 
         int best = ProfileRuntime.BaseLayer;
         var baseLayer = _profile.Layer(ProfileRuntime.BaseLayer);
 
+        // Jumps into a passthrough layer are toggles (see OnEdge), so they take no
+        // part in the hold resolution below.
         foreach (var (key, bindings) in baseLayer.Keys)
         {
             if (!IsDown(_keyDown, key))
                 continue;
             foreach (var b in bindings)
-                if (b.Kind == BindKind.JumpLayer)
+                if (b.Kind == BindKind.JumpLayer && !_profile.Layer(b.TargetLayer).IsPassthrough)
                     best = Prefer(best, b.TargetLayer);
         }
 
@@ -257,7 +339,7 @@ public sealed class RemapEngine : IDisposable
             if (!IsDown(_mouseDown, key))
                 continue;
             foreach (var b in bindings)
-                if (b.Kind == BindKind.JumpLayer)
+                if (b.Kind == BindKind.JumpLayer && !_profile.Layer(b.TargetLayer).IsPassthrough)
                     best = Prefer(best, b.TargetLayer);
         }
 
@@ -292,7 +374,8 @@ public sealed class RemapEngine : IDisposable
         Array.Clear(_wantButtons);
         Array.Clear(_wantAxes);
 
-        double lsx = 0, lsy = 0;
+        var sticks = _stickAccum;
+        sticks.Clear();
 
         if (active)
         {
@@ -301,7 +384,7 @@ public sealed class RemapEngine : IDisposable
                 if (!IsDown(_keyDown, key))
                     continue;
                 foreach (var b in bindings)
-                    Apply(b, ref lsx, ref lsy);
+                    Apply(b, sticks);
             }
 
             foreach (var (key, bindings) in layer.MouseButtons)
@@ -309,48 +392,98 @@ public sealed class RemapEngine : IDisposable
                 if (!IsDown(_mouseDown, key))
                     continue;
                 foreach (var b in bindings)
-                    Apply(b, ref lsx, ref lsy);
+                    Apply(b, sticks);
             }
         }
 
-        _wantAxes[(int)PadAxis.LeftStickX] = ToAxis(lsx);
-        _wantAxes[(int)PadAxis.LeftStickY] = ToAxis(lsy);
+        _wantAxes[(int)PadAxis.LeftStickX] = ToAxis(Math.Clamp(sticks.LeftX, -1.0, 1.0));
+        _wantAxes[(int)PadAxis.LeftStickY] = ToAxis(Math.Clamp(sticks.LeftY, -1.0, 1.0));
 
         var stick = Stick();
+        short rx = 0, ry = 0;
         if (active && HideMouse)
-        {
-            var (rx, ry) = stick.Step(dtMs);
-            _wantAxes[(int)PadAxis.RightStickX] = rx;
-            _wantAxes[(int)PadAxis.RightStickY] = ry;
-        }
+            (rx, ry) = stick.Step(dtMs);
         else
-        {
             stick.Reset();
-            _wantAxes[(int)PadAxis.RightStickX] = 0;
-            _wantAxes[(int)PadAxis.RightStickY] = 0;
+
+        if (active)
+        {
+            // An assigned stick direction takes the axis over; an additive one (the
+            // ADS recoil pull-down) is layered on whatever the mouse produced.
+            if (sticks.HasRightX)
+                rx = (short)Math.Clamp(sticks.RightX * 32767.0, -32768, 32767);
+            if (sticks.HasRightY)
+                ry = (short)Math.Clamp(sticks.RightY * 32767.0, -32768, 32767);
+            if (sticks.AddRightX != 0)
+                rx = (short)Math.Clamp(rx + sticks.AddRightX, -32768, 32767);
+            if (sticks.AddRightY != 0)
+                ry = (short)Math.Clamp(ry + sticks.AddRightY, -32768, 32767);
         }
+
+        _wantAxes[(int)PadAxis.RightStickX] = rx;
+        _wantAxes[(int)PadAxis.RightStickY] = ry;
 
         Flush();
     }
 
-    private void Apply(PadBinding b, ref double lsx, ref double lsy)
+    /// <summary>Layers one binding's effect into this tick's wanted pad state.</summary>
+    private void Apply(PadBinding b, Sticks sticks)
     {
         switch (b.Kind)
         {
             case BindKind.Button:
                 _wantButtons[(int)b.Button] = true;
                 break;
+
             case BindKind.Trigger:
                 _wantAxes[(int)b.Axis] = 255;
                 break;
+
             case BindKind.StickDirection:
                 if (b.Axis == PadAxis.LeftStickX)
-                    lsx = Math.Clamp(lsx + b.Dx, -1.0, 1.0);
+                    sticks.LeftX += b.Dx;
                 else if (b.Axis == PadAxis.LeftStickY)
-                    lsy = Math.Clamp(lsy + b.Dy, -1.0, 1.0);
+                    sticks.LeftY += b.Dy;
+                else if (b.Axis == PadAxis.RightStickX)
+                {
+                    sticks.RightX += b.Dx;
+                    sticks.HasRightX = true;
+                }
+                else
+                {
+                    sticks.RightY += b.Dy;
+                    sticks.HasRightY = true;
+                }
                 break;
+
+            case BindKind.StickBias:
+                if (b.Axis == PadAxis.RightStickX)
+                    sticks.AddRightX += b.Dx * b.Value;
+                else
+                    sticks.AddRightY += b.Dy * b.Value;
+                break;
+
             case BindKind.JumpLayer:
                 break; // handled by ResolveLayer
+        }
+    }
+
+    /// <summary>This tick's stick accumulation, reused so the loop never allocates.</summary>
+    private sealed class Sticks
+    {
+        public double LeftX, LeftY;
+
+        /// <summary>An input took the right axis over (an absolute stick direction).</summary>
+        public double RightX, RightY;
+        public bool HasRightX, HasRightY;
+
+        /// <summary>Deflections added on top of whatever else drives the right axis.</summary>
+        public double AddRightX, AddRightY;
+
+        public void Clear()
+        {
+            LeftX = LeftY = RightX = RightY = AddRightX = AddRightY = 0;
+            HasRightX = HasRightY = false;
         }
     }
 

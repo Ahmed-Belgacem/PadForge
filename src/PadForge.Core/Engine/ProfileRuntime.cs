@@ -20,6 +20,13 @@ public sealed class ProfileRuntime
     public const int KeyboardDeviceId = 11;
     public const int MouseDeviceId = 23;
 
+    // The mouse's own movement directions, as reWASD's masks describe them
+    // (masks 26..29 on the reference config: MouseStickUp/Down/Left/Right).
+    public const int MouseStickUp = 64;
+    public const int MouseStickDown = 65;
+    public const int MouseStickLeft = 66;
+    public const int MouseStickRight = 67;
+
     // E0-prefixed keys are stored with 0x80 set in the button id (HOME = 0xC7);
     // we normalise all keyboard input to "code | 0x100 when extended".
     private const int ExtendedFlag = 0x100;
@@ -66,37 +73,34 @@ public sealed class ProfileRuntime
 
         runtime._layers[BaseLayer] = new ProfileLayer { Id = BaseLayer, Stick = profile.MouseStick };
 
+        // The base layer itself: every mapping with no shiftId.
         foreach (var mapping in profile.Mappings)
         {
-            // No mask = a hardware "unmap" rule. We never need those: swallowing is
-            // decided per input per layer at run time instead of baked into rules.
-            if (mapping.MaskId is not int maskId)
+            if (mapping.ShiftId is null)
+                runtime.AddMapping(profile, mapping, runtime._layers[BaseLayer], overwrite: false);
+        }
+
+        // Then every shift. reWASD layers are the base layer plus the shift's own
+        // edits: a shift keeps every base mapping whose mask it does not list in
+        // unheritableMasks and does not redefine itself. That is what makes the
+        // reference config's ADS layer still swallow mouse button 5 (its one
+        // inherited mask), and what makes the OFF layer remap nothing at all.
+        foreach (var shift in profile.Shifts)
+        {
+            if (shift.Id == BaseLayer)
                 continue;
+            runtime.BuildLayer(profile, shift);
+        }
 
-            var mask = profile.MaskById(maskId);
-
-            // A composite mask (two keys at once) would need state we do not track
-            // yet. This config has none, so rather than silently mis-map it, skip it
-            // and let the loader report count them.
-            if (mask is null || mask.Set.Count != 1)
-                continue;
-
-            var bindings = Translate(mapping).ToList();
-            if (bindings.Count == 0)
-                continue;
-
-            int layerId = mapping.ShiftId ?? BaseLayer;
-            var layer = runtime.GetOrAddLayer(layerId);
-
-            var source = mask.Set[0];
-            var targets = source.DeviceId == MouseDeviceId ? layer.MouseButtons : layer.Keys;
-            int key = source.DeviceId == MouseDeviceId
-                ? source.ButtonId
-                : KeyOf((ushort)(source.ButtonId & 0x7F), (source.ButtonId & 0x80) != 0);
-
-            if (!targets.TryGetValue(key, out var list))
-                targets[key] = list = new List<PadBinding>(2);
-            list.AddRange(bindings);
+        // A shiftId that has mappings but no shift record: treat it as inheriting
+        // everything, which is what a shift with no unheritableMasks list means.
+        foreach (int id in profile.Mappings
+                     .Where(m => m.ShiftId is int s && s != BaseLayer)
+                     .Select(m => m.ShiftId!.Value)
+                     .Distinct())
+        {
+            if (!runtime._layers.ContainsKey(id))
+                runtime.BuildLayer(profile, new RewasdShift(id, "", "layer " + id, Array.Empty<int>()));
         }
 
         // Per-layer mouse → stick settings, falling back to the base layer's.
@@ -111,6 +115,69 @@ public sealed class ProfileRuntime
         return runtime;
     }
 
+    private void BuildLayer(RewasdProfile profile, RewasdShift shift)
+    {
+        var layer = GetOrAddLayer(shift.Id);
+
+        // Masks the shift defines itself win over the base layer's.
+        var overridden = profile.Mappings
+            .Where(m => m.ShiftId == shift.Id && m.MaskId is not null)
+            .Select(m => m.MaskId!.Value)
+            .ToHashSet();
+
+        foreach (var mapping in profile.Mappings)
+        {
+            if (mapping.ShiftId is not null)
+                continue;                              // only base-layer mappings are inherited
+            if (mapping.MaskId is not int maskId)
+                continue;                              // hardware unmap rule
+            if (overridden.Contains(maskId))
+                continue;                              // the shift replaces it
+            if (!shift.InheritsMask(maskId))
+                continue;                              // the shift opts out of this one
+            AddMapping(profile, mapping, layer, overwrite: false);
+        }
+
+        foreach (var mapping in profile.Mappings)
+        {
+            if (mapping.ShiftId == shift.Id)
+                AddMapping(profile, mapping, layer, overwrite: true);
+        }
+    }
+
+    /// <summary>Adds one mapping's bindings to a layer under the mask's physical input.</summary>
+    private void AddMapping(RewasdProfile profile, RewasdMapping mapping, ProfileLayer layer, bool overwrite)
+    {
+        // No mask = a hardware "unmap" rule. We never need those: swallowing is
+        // decided per input per layer at run time instead of baked into rules.
+        if (mapping.MaskId is not int maskId)
+            return;
+
+        var mask = profile.MaskById(maskId);
+
+        // A composite mask (two keys at once) would need state we do not track
+        // yet. Rather than silently mis-map it, skip it; `audit` counts them.
+        if (mask is null || mask.Set.Count != 1)
+            return;
+
+        var bindings = Translate(mask, mapping).ToList();
+        if (bindings.Count == 0)
+            return;
+
+        var source = mask.Set[0];
+        var targets = source.DeviceId == MouseDeviceId ? layer.MouseButtons : layer.Keys;
+        int key = source.DeviceId == MouseDeviceId
+            ? source.ButtonId
+            : KeyOf((ushort)(source.ButtonId & 0x7F), (source.ButtonId & 0x80) != 0);
+
+        if (overwrite && targets.TryGetValue(key, out var existing))
+            existing.Clear();
+
+        if (!targets.TryGetValue(key, out var list))
+            targets[key] = list = new List<PadBinding>(2);
+        list.AddRange(bindings);
+    }
+
     private ProfileLayer GetOrAddLayer(int id)
     {
         if (!_layers.TryGetValue(id, out var layer))
@@ -119,7 +186,7 @@ public sealed class ProfileRuntime
     }
 
     /// <summary>reWASD gamepad button id → the engine's binding, or null if we don't map it.</summary>
-    private static PadBinding? Translate(int buttonId) => buttonId switch
+    private static PadBinding? Translate(RewasdGamepadAction action, bool sourceIsMouseStickDirection) => action.ButtonId switch
     {
         1 => PadBinding.Btn(PadButton.A),
         2 => PadBinding.Btn(PadButton.B),
@@ -141,23 +208,59 @@ public sealed class ProfileRuntime
         43 => PadBinding.Dir(PadAxis.LeftStickX, +1, 0),
         51 => PadBinding.Trig(PadAxis.LeftTrigger),
         55 => PadBinding.Trig(PadAxis.RightTrigger),
-        // 47..50 = right-stick directions. Those are produced by the mouse → stick
-        // converter, so mapping them here would just fight it.
+        47 => RightStick(action, sourceIsMouseStickDirection, PadAxis.RightStickY, 0, +1),
+        48 => RightStick(action, sourceIsMouseStickDirection, PadAxis.RightStickY, 0, -1),
+        49 => RightStick(action, sourceIsMouseStickDirection, PadAxis.RightStickX, -1, 0),
+        50 => RightStick(action, sourceIsMouseStickDirection, PadAxis.RightStickX, +1, 0),
         _ => null,
     };
 
-    private static IEnumerable<PadBinding> Translate(RewasdMapping mapping)
+    /// <summary>
+    /// A right-stick direction. Two very different things wear this id:
+    /// reWASD's own mouse-movement directions wire themselves to the right stick
+    /// (<c>absolute</c>, full deflection) and PadForge's converter already produces
+    /// that axis, so those are skipped; anything else is a real assignment, and an
+    /// <c>absolute: false</c> one is a deflection the profile adds on top — which is
+    /// what the reference config's ADS recoil pull-down is.
+    /// </summary>
+    private static PadBinding? RightStick(
+        RewasdGamepadAction action,
+        bool sourceIsMouseStickDirection,
+        PadAxis axis,
+        int dx,
+        int dy)
+    {
+        if (sourceIsMouseStickDirection)
+            return null;
+
+        return action.Absolute
+            ? PadBinding.Dir(axis, dx, dy)
+            : PadBinding.Bias(axis, dx, dy, action.Value, absolute: false);
+    }
+
+    private static IEnumerable<PadBinding> Translate(RewasdMask mask, RewasdMapping mapping)
     {
         if (mapping.JumpToLayer is int target)
             yield return PadBinding.Jump(target);
 
+        bool sourceIsMouseStickDirection = IsMouseStickDirection(mask);
+
         foreach (var action in mapping.Gamepad)
         {
-            var binding = Translate(action.ButtonId);
+            var binding = Translate(action, sourceIsMouseStickDirection);
             if (binding is not null)
                 yield return binding;
         }
     }
+
+    /// <summary>
+    /// True when the physical input is one of reWASD's mouse-movement directions
+    /// (masks 26..29 in the reference config, button ids 64..67 on the mouse).
+    /// </summary>
+    public static bool IsMouseStickDirection(RewasdMask mask)
+        => mask.Set.Count == 1 &&
+           mask.Set[0].DeviceId == MouseDeviceId &&
+           mask.Set[0].ButtonId is >= MouseStickUp and <= MouseStickRight;
 
     /// <summary>Human-readable name for a keyboard input key, for console output.</summary>
     public static string KeyName(int key)

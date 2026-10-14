@@ -1,0 +1,141 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+      PadForge theme.
+
+      The palette has one job: tell you, at a glance, whether the engine has an
+      input or whether the input went through. Amber = captured by the engine.
+      Teal = passed through to Windows and the game. Everything else is graphite
+      so those two colours are the only things that move.
+
+      Type: Bahnschrift (a condensed technical face that ships with Windows) for
+      labels and headings, Cascadia Mono / Consolas for anything numeric.
+    -->
+
+    <!-- ============================ palette ============================ -->
+
+    <SolidColorBrush x:Key="Canvas"     Color="#14181D"/>
+    <SolidColorBrush x:Key="Panel"      Color="#1B2129"/>
+    <SolidColorBrush x:Key="PanelHi"    Color="#232B35"/>
+    <SolidColorBrush x:Key="Hairline"   Color="#2D3742"/>
+    <SolidColorBrush x:Key="Ink"        Color="#E9E5DD"/>
+    <SolidColorBrush x:Key="InkDim"     Color="#99A3AF"/>
+    <SolidColorBrush x:Key="InkFaint"   Color="#5E6A77"/>
+
+    <SolidColorBrush x:Key="Capture"     Color="#E0A03C"/>
+    <SolidColorBrush x:Key="CaptureGlow" Color="#80E0A03C"/>
+    <SolidColorBrush x:Key="CaptureDeep" Color="#3B2E14"/>
+    <SolidColorBrush x:Key="Pass"        Color="#49B3A3"/>
+    <SolidColorBrush x:Key="PassDeep"    Color="#18342F"/>
+    <SolidColorBrush x:Key="Alarm"       Color="#DA6446"/>
+
+    <!-- ============================ type ============================ -->
+
+    <FontFamily x:Key="Face">Bahnschrift, Segoe UI</FontFamily>
+    <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Courier New</FontFamily>
+
+    <Style x:Key="Wordmark" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Face}"/>
+        <Setter Property="FontSize" Value="27"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    </Style>
+
+    <Style x:Key="Subtle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Face}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Foreground" Value="{StaticResource InkDim}"/>
+    </Style>
+
+    <Style x:Key="Field" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Face}"/>
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="Foreground" Value="{StaticResource InkFaint}"/>
+    </Style>
+
+    <Style x:Key="Body" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Face}"/>
+        <Setter Property="FontSize" Value="13.5"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    </Style>
+
+    <Style x:Key="Data" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{StaticResource InkDim}"/>
+    </Style>
+
+    <Style x:Key="DataStrong" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
+        <Setter Property="FontSize" Value="13.5"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    </Style>
+
+    <!-- ============================ controls ============================ -->
+
+    <Style x:Key="Action" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource Face}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="Padding" Value="18,9"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="frame"
+                            Background="{StaticResource PanelHi}"
+                            BorderBrush="{StaticResource Hairline}"
+                            BorderThickness="1" CornerRadius="2"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="frame" Property="Background" Value="#2F3A46"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{StaticResource InkFaint}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ActionGhost" TargetType="Button" BasedOn="{StaticResource Action}">
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Foreground" Value="{StaticResource InkDim}"/>
+        <Setter Property="Padding" Value="12,6"/>
+    </Style>
+
+    <Style x:Key="KeyHint" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource PanelHi}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Hairline}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="2"/>
+        <Setter Property="Padding" Value="6,2"/>
+    </Style>
+
+    <!-- The grid inside the stick scopes. 20 px tiles, 8 across a 160 px scope. -->
+    <DrawingBrush x:Key="ScopeGrid" TileMode="Tile"
+                  Viewbox="0,0,20,20" ViewboxUnits="Absolute"
+                  Viewport="0,0,20,20" ViewportUnits="Absolute">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Geometry="M0,0 L20,0">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#1E2833" Thickness="1"/>
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M0,0 L0,20">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#1E2833" Thickness="1"/>
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
+
+</ResourceDictionary>

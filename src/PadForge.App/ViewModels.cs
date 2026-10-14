@@ -1,0 +1,372 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using PadForge.Core.Engine;
+using PadForge.Core.Output;
+
+namespace PadForge.App;
+
+/// <summary>One row in the layer list, and whether the engine is in it right now.</summary>
+public sealed class LayerRow : INotifyPropertyChanged
+{
+    public int Id { get; init; }
+    public string Title { get; init; } = "";
+    public string Detail { get; init; } = "";
+    public string Tag { get; init; } = "";
+    public bool IsPassthrough { get; init; }
+
+    private bool _isActive;
+    public bool IsActive
+    {
+        get => _isActive;
+        set { if (_isActive == value) return; _isActive = value; Raise(); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Raise([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>One pad button in the indicator array.</summary>
+public sealed class ButtonCell : INotifyPropertyChanged
+{
+    public string Label { get; init; } = "";
+    public PadButton Button { get; init; }
+
+    /// <summary>False when the profile never uses this button — drawn faint.</summary>
+    public bool IsMapped
+    {
+        get => _isMapped;
+        set { if (_isMapped == value) return; _isMapped = value; Raise(); }
+    }
+    private bool _isMapped;
+
+    private bool _isOn;
+    public bool IsOn
+    {
+        get => _isOn;
+        set { if (_isOn == value) return; _isOn = value; Raise(); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Raise([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>One stick scope: a grid, a dot, and the numbers under it.</summary>
+public sealed class StickScopeVm : INotifyPropertyChanged
+{
+    public string Title { get; init; } = "";
+    public string Source { get; init; } = "";
+
+    private double _dotX, _dotY;
+    private string _xText = "0.00", _yText = "0.00";
+
+    public double DotX { get => _dotX; set { if (Math.Abs(_dotX - value) < 0.01) return; _dotX = value; Raise(); } }
+    public double DotY { get => _dotY; set { if (Math.Abs(_dotY - value) < 0.01) return; _dotY = value; Raise(); } }
+    public string XText { get => _xText; set { if (_xText == value) return; _xText = value; Raise(); } }
+    public string YText { get => _yText; set { if (_yText == value) return; _yText = value; Raise(); } }
+
+    public void Reset()
+    {
+        DotX = 0;
+        DotY = 0;
+        XText = "0.00";
+        YText = "0.00";
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Raise([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public sealed class MainViewModel : INotifyPropertyChanged
+{
+    /// <summary>Half a scope, minus the dot's radius — how far the dot can travel.</summary>
+    private const double DotTravel = 72.0;
+
+    /// <summary>Width of the trigger bars, in pixels. Must match the XAML track.</summary>
+    private const double TriggerTrack = 168.0;
+
+    public ObservableCollection<LayerRow> Layers { get; } = new();
+    public ObservableCollection<ButtonCell> Buttons { get; } = new();
+    public ObservableCollection<StickScopeVm> Scopes { get; } = new();
+
+    public StickScopeVm LeftStick { get; } = new() { Title = "Left stick", Source = "keyboard" };
+    public StickScopeVm RightStick { get; } = new() { Title = "Right stick", Source = "mouse" };
+
+    public MainViewModel()
+    {
+        Scopes.Add(LeftStick);
+        Scopes.Add(RightStick);
+
+        foreach (var (button, label) in ButtonSet)
+            Buttons.Add(new ButtonCell { Button = button, Label = label });
+    }
+
+    // ------------------------------------------------------------------ profile
+
+    private string _profileName = "No profile loaded";
+    public string ProfileName { get => _profileName; private set => Set(ref _profileName, value); }
+
+    private string _profilePath = "Open a .rewasd file to begin.";
+    public string ProfilePath { get => _profilePath; private set => Set(ref _profilePath, value); }
+
+    private string _profileMeta = "";
+    public string ProfileMeta { get => _profileMeta; private set => Set(ref _profileMeta, value); }
+
+    // ---- engine state ----
+
+    private bool _isRunning;
+    public bool IsRunning
+    {
+        get => _isRunning;
+        set
+        {
+            if (_isRunning == value) return;
+            _isRunning = value;
+            Raise(nameof(IsRunning));
+            Raise(nameof(IsStopped));
+            Raise(nameof(ToggleText));
+            Raise(nameof(RunStateText));
+            Raise(nameof(CanStart));
+        }
+    }
+
+    public bool IsStopped => !_isRunning;
+    public bool CanStart => !_isRunning && HasProfile;
+    public string ToggleText => _isRunning ? "Stop" : "Start";
+    public string RunStateText => _isRunning ? "Running" : "Stopped";
+
+    private bool _hasProfile;
+    public bool HasProfile
+    {
+        get => _hasProfile;
+        private set { if (_hasProfile == value) return; _hasProfile = value; Raise(); Raise(nameof(CanStart)); }
+    }
+
+    private string _statusText = "Load a .rewasd profile to begin.";
+    public string StatusText { get => _statusText; set { if (_statusText == value) return; _statusText = value; Raise(); } }
+
+    private string _hintText = "";
+    public string HintText
+    {
+        get => _hintText;
+        set
+        {
+            if (_hintText == value) return;
+            _hintText = value;
+            Raise();
+            Raise(nameof(HintVisibility));
+        }
+    }
+
+    public Visibility HintVisibility
+        => string.IsNullOrEmpty(_hintText) ? Visibility.Collapsed : Visibility.Visible;
+
+    // ---- live layer ----
+
+    private string _activeTitle = "—";
+    private string _activeDetail = "no layer active";
+    private bool _activePassthrough;
+
+    public string ActiveTitle { get => _activeTitle; private set { if (_activeTitle == value) return; _activeTitle = value; Raise(); } }
+    public string ActiveDetail { get => _activeDetail; private set { if (_activeDetail == value) return; _activeDetail = value; Raise(); } }
+    public bool ActivePassthrough { get => _activePassthrough; private set { if (_activePassthrough == value) return; _activePassthrough = value; Raise(); } }
+
+    // ---- counters ----
+
+    private string _seenText = "0";
+    private string _capturedText = "0";
+    private string _rateText = "0/s";
+    private string _capturedShare = "0%";
+
+    public string SeenText { get => _seenText; private set { if (_seenText == value) return; _seenText = value; Raise(); } }
+    public string CapturedText { get => _capturedText; private set { if (_capturedText == value) return; _capturedText = value; Raise(); } }
+    public string RateText { get => _rateText; private set { if (_rateText == value) return; _rateText = value; Raise(); } }
+    public string CapturedShare { get => _capturedShare; private set { if (_capturedShare == value) return; _capturedShare = value; Raise(); } }
+
+    private double _leftTriggerFill, _rightTriggerFill;
+    private string _leftTriggerText = "0", _rightTriggerText = "0";
+
+    public double LeftTriggerFill { get => _leftTriggerFill; private set { if (Math.Abs(_leftTriggerFill - value) < 0.5) return; _leftTriggerFill = value; Raise(); } }
+    public double RightTriggerFill { get => _rightTriggerFill; private set { if (Math.Abs(_rightTriggerFill - value) < 0.5) return; _rightTriggerFill = value; Raise(); } }
+    public string LeftTriggerText { get => _leftTriggerText; private set { if (_leftTriggerText == value) return; _leftTriggerText = value; Raise(); } }
+    public string RightTriggerText { get => _rightTriggerText; private set { if (_rightTriggerText == value) return; _rightTriggerText = value; Raise(); } }
+
+    private ProfileRuntime? _runtime;
+    private long _lastSeen;
+    private long _lastSampleTicks;
+
+    // ---- loading ----
+
+    public void LoadProfile(ProfileRuntime runtime, string path)
+    {
+        _runtime = runtime;
+        HasProfile = true;
+
+        ProfileName = runtime.Name;
+        ProfilePath = path;
+
+        var meta = new List<string>();
+        meta.Add($"{runtime.Layers.Count} layer{(runtime.Layers.Count == 1 ? "" : "s")}");
+        if (runtime.ProcessNames.Count > 0)
+            meta.Add("targets " + string.Join(", ", runtime.ProcessNames));
+        if (!string.IsNullOrWhiteSpace(runtime.Author))
+            meta.Add("by " + runtime.Author);
+        ProfileMeta = string.Join("  ·  ", meta);
+
+        // Which pad buttons this profile ever uses (so unused ones stay faint).
+        var mapped = new HashSet<PadButton>();
+        foreach (var layer in runtime.Layers.Values)
+            foreach (var b in layer.AllBindings)
+                if (b.Kind == BindKind.Button)
+                    mapped.Add(b.Button);
+
+        foreach (var cell in Buttons)
+            cell.IsMapped = mapped.Contains(cell.Button);
+
+        Layers.Clear();
+        foreach (var layer in runtime.Layers.Values.OrderBy(l => l.Id))
+        {
+            Layers.Add(new LayerRow
+            {
+                Id = layer.Id,
+                Title = layer.Id == ProfileRuntime.BaseLayer ? "Base" : $"Layer {layer.Id}",
+                Detail = runtime.ShiftDescription(layer.Id),
+                Tag = DescribeLayer(layer),
+                IsPassthrough = layer.IsPassthrough,
+            });
+        }
+
+        LeftStick.Reset();
+        RightStick.Reset();
+
+        StatusText = "Ready. Start the engine to map input.";
+        HintText = "";
+    }
+
+    private static string DescribeLayer(ProfileLayer layer)
+    {
+        if (layer.IsPassthrough)
+            return "passthrough — nothing remapped";
+
+        int keys = layer.Keys.Count;
+        int mouse = layer.MouseButtons.Count;
+        var parts = new List<string>();
+        if (keys > 0) parts.Add($"{keys} key{(keys == 1 ? "" : "s")}");
+        if (mouse > 0) parts.Add($"{mouse} mouse");
+        return string.Join(" + ", parts);
+    }
+
+    public void SetActiveLayer(int layerId, ProfileRuntime runtime)
+    {
+        foreach (var row in Layers)
+            row.IsActive = row.Id == layerId;
+
+        bool found = runtime.TryLayer(layerId, out var layer);
+        ActiveTitle = layerId == ProfileRuntime.BaseLayer
+            ? "Base layer"
+            : $"Layer {layerId} · {runtime.ShiftDescription(layerId)}";
+        ActiveDetail = found
+            ? DescribeLayer(layer)
+            : "no bindings";
+        ActivePassthrough = found && layer.IsPassthrough;
+    }
+
+    // ---- per-tick update ----
+
+    public void Update(PadSnapshot snap)
+    {
+        LeftStick.DotX = snap.Stick(PadAxis.LeftStickX) * DotTravel;
+        LeftStick.DotY = -snap.Stick(PadAxis.LeftStickY) * DotTravel;
+        LeftStick.XText = snap.Stick(PadAxis.LeftStickX).ToString("+0.00;-0.00;0.00");
+        LeftStick.YText = snap.Stick(PadAxis.LeftStickY).ToString("+0.00;-0.00;0.00");
+
+        RightStick.DotX = snap.Stick(PadAxis.RightStickX) * DotTravel;
+        RightStick.DotY = -snap.Stick(PadAxis.RightStickY) * DotTravel;
+        RightStick.XText = snap.Stick(PadAxis.RightStickX).ToString("+0.00;-0.00;0.00");
+        RightStick.YText = snap.Stick(PadAxis.RightStickY).ToString("+0.00;-0.00;0.00");
+
+        foreach (var cell in Buttons)
+            cell.IsOn = snap.IsOn(cell.Button);
+
+        SeenText = snap.EventsSeen.ToString("N0");
+        CapturedText = snap.EventsCaptured.ToString("N0");
+        CapturedShare = snap.EventsSeen == 0
+            ? "0%"
+            : (100.0 * snap.EventsCaptured / snap.EventsSeen).ToString("0") + "%";
+
+        double lt = snap.Trigger(PadAxis.LeftTrigger);
+        double rt = snap.Trigger(PadAxis.RightTrigger);
+        LeftTriggerFill = lt * TriggerTrack;
+        RightTriggerFill = rt * TriggerTrack;
+        LeftTriggerText = ((int)snap.Axis(PadAxis.LeftTrigger)).ToString();
+        RightTriggerText = ((int)snap.Axis(PadAxis.RightTrigger)).ToString();
+
+        // events per second, from wall-clock deltas rather than assuming the tick rate
+        long now = Environment.TickCount64;
+        long dt = now - _lastSampleTicks;
+        if (dt >= 500)
+        {
+            double seconds = dt / 1000.0;
+            RateText = ((snap.EventsSeen - _lastSeen) / seconds).ToString("N0") + "/s";
+            _lastSeen = snap.EventsSeen;
+            _lastSampleTicks = now;
+        }
+    }
+
+    /// <summary>Clears everything back to a stopped, neutral state.</summary>
+    public void Reset()
+    {
+        LeftStick.Reset();
+        RightStick.Reset();
+        foreach (var cell in Buttons)
+            cell.IsOn = false;
+        foreach (var row in Layers)
+            row.IsActive = false;
+
+        SeenText = "0";
+        CapturedText = "0";
+        CapturedShare = "0%";
+        RateText = "0/s";
+        _lastSeen = 0;
+        _lastSampleTicks = Environment.TickCount64;
+
+        LeftTriggerFill = 0;
+        RightTriggerFill = 0;
+        LeftTriggerText = "0";
+        RightTriggerText = "0";
+
+        ActiveTitle = "—";
+        ActiveDetail = "engine stopped";
+        ActivePassthrough = false;
+    }
+
+    private static readonly (PadButton Button, string Label)[] ButtonLayout =
+    {
+        (PadButton.A, "A"), (PadButton.B, "B"), (PadButton.X, "X"), (PadButton.Y, "Y"),
+        (PadButton.LeftShoulder, "LB"), (PadButton.RightShoulder, "RB"),
+        (PadButton.LeftThumb, "L3"), (PadButton.RightThumb, "R3"),
+        (PadButton.Back, "Back"), (PadButton.Start, "Start"),
+        (PadButton.DpadUp, "Up"), (PadButton.DpadDown, "Down"),
+        (PadButton.DpadLeft, "Left"), (PadButton.DpadRight, "Right"),
+    };
+
+    public static IReadOnlyList<(PadButton Button, string Label)> ButtonSet => ButtonLayout;
+
+    // ---- INotifyPropertyChanged ----
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void Raise([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        Raise(name);
+    }
+}

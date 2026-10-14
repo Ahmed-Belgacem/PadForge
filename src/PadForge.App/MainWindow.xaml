@@ -1,0 +1,401 @@
+<Window x:Class="PadForge.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PadForge.App"
+        Title="PadForge"
+        Width="1160" Height="800" MinWidth="1020" MinHeight="700"
+        Background="{StaticResource Canvas}"
+        Foreground="{StaticResource Ink}"
+        FontFamily="{StaticResource Face}"
+        TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Window.Resources>
+
+        <!-- ===================== a layer in the left rail ===================== -->
+        <DataTemplate x:Key="LayerTemplate" DataType="{x:Type local:LayerRow}">
+            <Border x:Name="row"
+                    Background="{StaticResource Panel}"
+                    BorderBrush="{StaticResource Hairline}"
+                    BorderThickness="1"
+                    CornerRadius="2"
+                    Margin="0,0,0,6"
+                    Padding="12,9">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border x:Name="accent" Width="3" Margin="0,0,12,0"
+                            Background="{StaticResource Hairline}"/>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="title" Style="{StaticResource Body}" Text="{Binding Title}"/>
+                        <TextBlock x:Name="detail" Style="{StaticResource Field}" Text="{Binding Detail}"
+                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+
+                    <TextBlock x:Name="tag" Grid.Column="2" Style="{StaticResource Field}"
+                               Text="{Binding Tag}" Margin="10,0,0,0"
+                               VerticalAlignment="Center" TextAlignment="Right"/>
+                </Grid>
+            </Border>
+
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsPassthrough}" Value="True">
+                    <Setter TargetName="accent" Property="Background" Value="{StaticResource Pass}"/>
+                    <Setter TargetName="detail" Property="Foreground" Value="{StaticResource Pass}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                    <Setter TargetName="row" Property="BorderBrush" Value="{StaticResource Capture}"/>
+                    <Setter TargetName="accent" Property="Background" Value="{StaticResource Capture}"/>
+                    <Setter TargetName="title" Property="Foreground" Value="{StaticResource Capture}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- ===================== one pad button ===================== -->
+        <DataTemplate x:Key="ButtonTemplate" DataType="{x:Type local:ButtonCell}">
+            <Border x:Name="chip" Width="72" Height="38" Margin="0,0,8,8"
+                    CornerRadius="2"
+                    Background="{StaticResource Panel}"
+                    BorderBrush="{StaticResource Hairline}"
+                    BorderThickness="1">
+                <TextBlock x:Name="label" Text="{Binding Label}"
+                           Style="{StaticResource Data}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <DataTemplate.Triggers>
+                <!-- buttons this profile never touches stay faint, so the lit ones mean something -->
+                <DataTrigger Binding="{Binding IsMapped}" Value="False">
+                    <Setter TargetName="chip" Property="Background" Value="Transparent"/>
+                    <Setter TargetName="chip" Property="BorderBrush" Value="#232C37"/>
+                    <Setter TargetName="label" Property="Foreground" Value="{StaticResource InkFaint}"/>
+                    <Setter TargetName="label" Property="Opacity" Value="0.6"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsOn}" Value="True">
+                    <Setter TargetName="chip" Property="Background" Value="{StaticResource Capture}"/>
+                    <Setter TargetName="chip" Property="BorderBrush" Value="{StaticResource Capture}"/>
+                    <Setter TargetName="label" Property="Foreground" Value="{StaticResource Canvas}"/>
+                    <Setter TargetName="label" Property="Opacity" Value="1"/>
+                    <Setter TargetName="chip" Property="Effect">
+                        <Setter.Value>
+                            <DropShadowEffect Color="#E0A03C" BlurRadius="16" ShadowDepth="0" Opacity="0.75"/>
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- ===================== one stick scope ===================== -->
+        <DataTemplate x:Key="ScopeTemplate" DataType="{x:Type local:StickScopeVm}">
+            <StackPanel Margin="0,0,30,0">
+                <TextBlock Style="{StaticResource Body}" Text="{Binding Title}"/>
+                <TextBlock Style="{StaticResource Field}" Text="{Binding Source}" Margin="0,1,0,0"/>
+
+                <Border Width="160" Height="160" Margin="0,10,0,8"
+                        Background="{StaticResource ScopeGrid}"
+                        BorderBrush="{StaticResource Hairline}"
+                        BorderThickness="1"
+                        ClipToBounds="True">
+                    <Canvas Width="160" Height="160">
+                        <Rectangle Canvas.Left="0" Canvas.Top="79" Width="160" Height="1" Fill="#26313D"/>
+                        <Rectangle Canvas.Left="79" Canvas.Top="0" Width="1" Height="160" Fill="#26313D"/>
+                        <Ellipse Canvas.Left="74" Canvas.Top="74" Width="12" Height="12"
+                                 Fill="{StaticResource Capture}">
+                            <Ellipse.RenderTransform>
+                                <TranslateTransform X="{Binding DotX}" Y="{Binding DotY}"/>
+                            </Ellipse.RenderTransform>
+                            <Ellipse.Effect>
+                                <DropShadowEffect Color="#E0A03C" BlurRadius="20" ShadowDepth="0" Opacity="0.9"/>
+                            </Ellipse.Effect>
+                        </Ellipse>
+                    </Canvas>
+                </Border>
+
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource Field}" Text="X"/>
+                    <TextBlock Style="{StaticResource Data}" Text="{Binding XText}" Width="52" Margin="6,0,0,0"/>
+                    <TextBlock Style="{StaticResource Field}" Text="Y"/>
+                    <TextBlock Style="{StaticResource Data}" Text="{Binding YText}" Width="52" Margin="6,0,0,0"/>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+    </Window.Resources>
+
+    <Grid Margin="26,22,26,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ============================ header ============================ -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource Wordmark}" Text="PadForge"/>
+                <TextBlock Style="{StaticResource Subtle}" Margin="0,3,0,0"
+                           Text="one keyboard and mouse, re-mapped into a virtual Xbox 360 pad"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Border VerticalAlignment="Center" Margin="0,0,12,0"
+                        Background="{StaticResource Panel}"
+                        BorderBrush="{StaticResource Hairline}"
+                        BorderThickness="1" CornerRadius="2" Padding="10,5">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="7" Height="7" VerticalAlignment="Center">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="{StaticResource InkFaint}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                            <Setter Property="Fill" Value="{StaticResource Capture}"/>
+                                            <Setter Property="Effect">
+                                                <Setter.Value>
+                                                    <DropShadowEffect Color="#E0A03C" BlurRadius="12"
+                                                                      ShadowDepth="0" Opacity="0.9"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Style="{StaticResource Data}" Margin="8,0,0,0"
+                                   Text="{Binding RunStateText}"/>
+                    </StackPanel>
+                </Border>
+
+                <Button Style="{StaticResource Action}"
+                        Content="{Binding ToggleText}"
+                        IsEnabled="{Binding CanStart}"
+                        MinWidth="110"
+                        Click="OnToggleEngine"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ============================= body ============================= -->
+        <Grid Grid.Row="1" Margin="0,26,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="310"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- left rail -->
+            <StackPanel Grid.Column="0">
+
+                <TextBlock Style="{StaticResource Field}" Text="Profile"/>
+                <TextBlock Style="{StaticResource Body}" FontSize="15" Margin="0,5,0,0"
+                           Text="{Binding ProfileName}" TextWrapping="Wrap"/>
+                <TextBlock Style="{StaticResource Data}" FontSize="10.5" Margin="0,4,0,0"
+                           Foreground="{StaticResource InkFaint}"
+                           Text="{Binding ProfilePath}" TextWrapping="Wrap"/>
+                <TextBlock Style="{StaticResource Field}" Margin="0,4,0,0"
+                           Text="{Binding ProfileMeta}" TextWrapping="Wrap"/>
+
+                <Button Style="{StaticResource ActionGhost}" HorizontalAlignment="Left"
+                        Margin="0,12,0,0" Content="Open a profile…"
+                        Click="OnOpenProfile"/>
+
+                <TextBlock Style="{StaticResource Field}" Text="Layers" Margin="0,26,0,8"/>
+
+                <ItemsControl ItemsSource="{Binding Layers}"
+                              ItemTemplate="{StaticResource LayerTemplate}"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                    <Border Width="9" Height="9" CornerRadius="1"
+                            Background="{StaticResource Capture}" VerticalAlignment="Center"/>
+                    <TextBlock Style="{StaticResource Field}" Margin="7,0,16,0" Text="held by PadForge"/>
+                    <Border Width="9" Height="9" CornerRadius="1"
+                            Background="{StaticResource Pass}" VerticalAlignment="Center"/>
+                    <TextBlock Style="{StaticResource Field}" Margin="7,0,0,0" Text="passed through"/>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- instrument -->
+            <Grid Grid.Column="1" Margin="34,0,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- what the engine is doing right now -->
+                <ContentControl Content="{Binding}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate>
+                            <Border x:Name="panel"
+                                    Background="{StaticResource CaptureDeep}"
+                                    BorderBrush="{StaticResource Capture}"
+                                    BorderThickness="1" CornerRadius="2" Padding="16,13">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="accent" Width="3" Margin="0,0,14,0"
+                                            Background="{StaticResource Capture}"/>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock x:Name="head" Style="{StaticResource Body}" FontSize="17"
+                                                   Foreground="{StaticResource Capture}"
+                                                   Text="{Binding ActiveTitle}"/>
+                                        <TextBlock x:Name="sub" Style="{StaticResource Field}" Margin="0,3,0,0"
+                                                   Text="{Binding ActiveDetail}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding ActivePassthrough}" Value="True">
+                                    <Setter TargetName="panel" Property="Background" Value="{StaticResource PassDeep}"/>
+                                    <Setter TargetName="panel" Property="BorderBrush" Value="{StaticResource Pass}"/>
+                                    <Setter TargetName="accent" Property="Background" Value="{StaticResource Pass}"/>
+                                    <Setter TargetName="head" Property="Foreground" Value="{StaticResource Pass}"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+
+                <!-- the scopes -->
+                <ItemsControl Grid.Row="1" Margin="0,26,0,0"
+                              ItemsSource="{Binding Scopes}"
+                              ItemTemplate="{StaticResource ScopeTemplate}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+
+                <!-- buttons, triggers, counters -->
+                <Grid Grid.Row="2" Margin="0,26,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Style="{StaticResource Field}" Text="Pad buttons"/>
+                        <ItemsControl Margin="0,10,0,0" ItemsSource="{Binding Buttons}"
+                                      ItemTemplate="{StaticResource ButtonTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                        <TextBlock Style="{StaticResource Field}" Margin="0,4,0,0"
+                                   TextWrapping="Wrap" MaxWidth="330" HorizontalAlignment="Left"
+                                   Text="Faint buttons are ones this profile never uses."/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Width="248" Margin="24,0,0,0">
+                        <TextBlock Style="{StaticResource Field}" Text="Triggers"/>
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="30"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Field}" Text="LT" VerticalAlignment="Center"/>
+                            <Grid Grid.Column="1" Width="170" Height="16" VerticalAlignment="Center">
+                                <Border Background="{StaticResource Panel}"
+                                        BorderBrush="{StaticResource Hairline}" BorderThickness="1"/>
+                                <Rectangle HorizontalAlignment="Left" Margin="1"
+                                           Width="{Binding LeftTriggerFill}"
+                                           Fill="{StaticResource Capture}"/>
+                            </Grid>
+                            <TextBlock Grid.Column="2" Style="{StaticResource Data}" Text="{Binding LeftTriggerText}"
+                                       Margin="10,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="30"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Field}" Text="RT" VerticalAlignment="Center"/>
+                            <Grid Grid.Column="1" Width="170" Height="16" VerticalAlignment="Center">
+                                <Border Background="{StaticResource Panel}"
+                                        BorderBrush="{StaticResource Hairline}" BorderThickness="1"/>
+                                <Rectangle HorizontalAlignment="Left" Margin="1"
+                                           Width="{Binding RightTriggerFill}"
+                                           Fill="{StaticResource Capture}"/>
+                            </Grid>
+                            <TextBlock Grid.Column="2" Style="{StaticResource Data}" Text="{Binding RightTriggerText}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <TextBlock Style="{StaticResource Field}" Text="Traffic" Margin="0,24,0,10"/>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Field}" Text="events in"/>
+                            <TextBlock Grid.Column="1" Style="{StaticResource DataStrong}" Text="{Binding SeenText}"/>
+                        </Grid>
+                        <Grid Margin="0,7,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Field}" Text="held by PadForge"/>
+                            <TextBlock Grid.Column="1" Style="{StaticResource DataStrong}"
+                                       Foreground="{StaticResource Capture}" Text="{Binding CapturedText}"/>
+                        </Grid>
+                        <Grid Margin="0,7,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Field}" Text="share held"/>
+                            <TextBlock Grid.Column="1" Style="{StaticResource Data}" Text="{Binding CapturedShare}"/>
+                        </Grid>
+                        <Grid Margin="0,7,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Field}" Text="rate"/>
+                            <TextBlock Grid.Column="1" Style="{StaticResource Data}" Text="{Binding RateText}"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- ============================ footer ============================ -->
+        <Border Grid.Row="2" Margin="0,22,0,0"
+                Background="{StaticResource Panel}"
+                BorderBrush="{StaticResource Hairline}"
+                BorderThickness="1" CornerRadius="2" Padding="14,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource Subtle}" Text="{Binding StatusText}"
+                           TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <Border Grid.Column="1" Style="{StaticResource KeyHint}" Margin="14,0,0,0"
+                        VerticalAlignment="Center"
+                        Visibility="{Binding HintVisibility}">
+                    <TextBlock Style="{StaticResource Data}" FontSize="11" Text="{Binding HintText}"/>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>PadForge</AssemblyName>
+    <RootNamespace>PadForge.App</RootNamespace>
+    <ApplicationTitle>PadForge</ApplicationTitle>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PadForge.Core\PadForge.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    The Interception filter is a native DLL. Copy the local build of it next to
+    the app when it is there, so the app is self-contained. Override the path
+    with -p:InterceptionSource=... or set PADFORGE_INTERCEPTION_DLL at run time.
+  -->
+  <PropertyGroup>
+    <InterceptionSource Condition="'$(InterceptionSource)' == ''">C:\Users\FSOS\Pictures\AHK-ViGEm-Bus\Lib\interception.dll</InterceptionSource>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(InterceptionSource)')">
+    <None Include="$(InterceptionSource)">
+      <Link>interception.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

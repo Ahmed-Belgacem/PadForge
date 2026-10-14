@@ -62,7 +62,13 @@ public sealed class RemapEngine : IDisposable
     /// <summary>How long to sleep when no input is pending.</summary>
     public int IdleSleepMs { get; set; } = 1;
 
-    public int CurrentLayer => _layer;
+    public int CurrentLayer => Volatile.Read(ref _layer);
+
+    /// <summary>Number of input events the driver has handed us.</summary>
+    public long EventsSeen => Volatile.Read(ref _eventsSeen);
+
+    /// <summary>Number of those events the engine consumed instead of passing on.</summary>
+    public long EventsCaptured => Volatile.Read(ref _eventsSwallowed);
 
     /// <summary>Raised whenever the active layer changes.</summary>
     public event Action<int, ProfileLayer>? LayerChanged;
@@ -74,11 +80,18 @@ public sealed class RemapEngine : IDisposable
     private long _eventsSwallowed;
     private double _nextStatus;
 
+    /// <summary>Raised once the driver is capturing and the pad is live.</summary>
+    public event Action? Started;
+
+    /// <summary>Raised after the loop exits and the pad has been released.</summary>
+    public event Action? Stopped;
+
     public void Run(CancellationToken token)
     {
         _input.ShouldSwallow = ShouldSwallow;
         _input.StartCapturing();
         _pad.Connect();
+        Started?.Invoke();
 
         // 1 ms system timer: without it Thread.Sleep(1) can be ~15 ms and the first
         // key of a press would feel late. This is the same trick the AHK build used.
@@ -129,6 +142,7 @@ public sealed class RemapEngine : IDisposable
             {
                 try { TimeEndPeriod(1); } catch { /* nothing useful to do */ }
             }
+            Stopped?.Invoke();
         }
     }
 
@@ -390,6 +404,24 @@ public sealed class RemapEngine : IDisposable
     }
 
     // ---- helpers ----
+
+    /// <summary>Copies the current state for a UI to draw. Safe to call at any time.</summary>
+    public PadSnapshot Snapshot()
+    {
+        var buttons = new bool[ButtonCount];
+        var axes = new short[AxisCount];
+        Array.Copy(_wantButtons, buttons, ButtonCount);
+        Array.Copy(_wantAxes, axes, AxisCount);
+
+        return new PadSnapshot(
+            Volatile.Read(ref _layer),
+            Enabled,
+            HideMouse,
+            Volatile.Read(ref _eventsSeen),
+            Volatile.Read(ref _eventsSwallowed),
+            buttons,
+            axes);
+    }
 
     private MouseStickConverter Stick()
     {

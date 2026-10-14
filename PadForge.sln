@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PadForge.Core", "src\PadFor
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PadForge.Cli", "src\PadForge.Cli\PadForge.Cli.csproj", "{CA183CF3-F5CC-4F0C-9F33-8021CB8981D2}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PadForge.App", "src\PadForge.App\PadForge.App.csproj", "{3C5F347F-B822-4525-967F-ED6409405277}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -43,6 +45,18 @@ Global
 		{CA183CF3-F5CC-4F0C-9F33-8021CB8981D2}.Release|x64.Build.0 = Release|Any CPU
 		{CA183CF3-F5CC-4F0C-9F33-8021CB8981D2}.Release|x86.ActiveCfg = Release|Any CPU
 		{CA183CF3-F5CC-4F0C-9F33-8021CB8981D2}.Release|x86.Build.0 = Release|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Debug|x64.Build.0 = Debug|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Debug|x86.Build.0 = Debug|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Release|x64.ActiveCfg = Release|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Release|x64.Build.0 = Release|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Release|x86.ActiveCfg = Release|Any CPU
+		{3C5F347F-B822-4525-967F-ED6409405277}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -50,5 +64,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{7F88108D-EB9A-42FD-99B1-1C2F001A6AD3} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{CA183CF3-F5CC-4F0C-9F33-8021CB8981D2} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{3C5F347F-B822-4525-967F-ED6409405277} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

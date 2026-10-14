@@ -148,6 +148,40 @@
         </Setter>
     </Style>
 
+    <!-- A layer picker chip: quiet until selected, then amber like a captured input. -->
+    <Style x:Key="Chip" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource Face}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{StaticResource InkDim}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Padding" Value="9,4"/>
+        <Setter Property="Margin" Value="0,0,6,6"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="frame"
+                            Background="{StaticResource Panel}"
+                            BorderBrush="{StaticResource Hairline}"
+                            BorderThickness="1" CornerRadius="2"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="frame" Property="BorderBrush" Value="{StaticResource Capture}"/>
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                            <Setter TargetName="frame" Property="Background" Value="{StaticResource Capture}"/>
+                            <Setter TargetName="frame" Property="BorderBrush" Value="{StaticResource Capture}"/>
+                            <Setter Property="Foreground" Value="{StaticResource Canvas}"/>
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="KeyHint" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource PanelHi}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Hairline}"/>

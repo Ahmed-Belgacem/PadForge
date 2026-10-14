@@ -476,16 +476,26 @@ public partial class MainWindow : Window
     private double TrimFor(int layer)
         => _runtime is null ? 1.0 : _overrides.Get(_runtime.SourcePath, layer);
 
-    private void OnTrimDown(object sender, RoutedEventArgs e) => NudgeTrim(-SensitivityOverrides.Step);
-    private void OnTrimUp(object sender, RoutedEventArgs e) => NudgeTrim(+SensitivityOverrides.Step);
+    private void OnTrimDown(object sender, RoutedEventArgs e) => NudgeTrim(1.0 / SensitivityOverrides.Ratio);
+    private void OnTrimUp(object sender, RoutedEventArgs e) => NudgeTrim(SensitivityOverrides.Ratio);
     private void OnTrimReset(object sender, RoutedEventArgs e) => SetTrim(1.0);
 
-    private void NudgeTrim(double delta)
+    /// <summary>Multiplicative nudge, so a few clicks reach 10x from 1.00x.</summary>
+    private void NudgeTrim(double factor)
     {
         if (_runtime is null)
             return;
 
-        SetTrim(TrimFor(_vm.ActiveLayerId) + delta);
+        SetTrim(TrimFor(_vm.TrimLayerId) * factor);
+    }
+
+    private void OnTrimTargetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: TrimTarget target })
+        {
+            _vm.SelectTrimLayer(target.Id);
+            UpdateSensitivityUi();
+        }
     }
 
     private void SetTrim(double value)
@@ -493,11 +503,26 @@ public partial class MainWindow : Window
         if (_runtime is null)
             return;
 
-        int layer = _vm.ActiveLayerId;
         value = Math.Clamp(Math.Round(value, 2), SensitivityOverrides.Min, SensitivityOverrides.Max);
 
-        _overrides.Set(_runtime.SourcePath, layer, value);
-        _engine?.SetLayerTrim(layer, (float)value);
+        if (_vm.TrimLayerId == MainViewModel.TrimAll)
+        {
+            // One knob for every layer: write the same multiplier everywhere, so
+            // the config's own per-layer ratios (para is 12.5x base) survive.
+            _overrides.Set(_runtime.SourcePath, MainViewModel.TrimAll, value);
+            foreach (var id in _runtime.Layers.Keys)
+            {
+                _overrides.Set(_runtime.SourcePath, id, value);
+                _engine?.SetLayerTrim(id, (float)value);
+            }
+        }
+        else
+        {
+            int layer = _vm.TrimLayerId;
+            _overrides.Set(_runtime.SourcePath, layer, value);
+            _engine?.SetLayerTrim(layer, (float)value);
+        }
+
         UpdateSensitivityUi();
     }
 
@@ -521,15 +546,18 @@ public partial class MainWindow : Window
             return;
         }
 
-        int layer = _vm.ActiveLayerId;
+        int layer = _vm.TrimLayerId;
         double trim = TrimFor(layer);
 
         _vm.SensitivityText = trim.ToString("0.00") + "×";
-        _vm.SensitivityLayerText = _vm.ActiveTitle;
+        _vm.SensitivityLayerText = "editing " + _vm.TrimLayerLabel;
 
-        if (!_runtime.TryLayer(layer, out var runtimeLayer) || runtimeLayer.Stick is not { } stick)
+        int detailLayer = layer == MainViewModel.TrimAll ? ProfileRuntime.BaseLayer : layer;
+        if (!_runtime.TryLayer(detailLayer, out var runtimeLayer) || runtimeLayer.Stick is not { } stick)
         {
-            _vm.SensitivityDetail = "this layer does not map the mouse to a stick";
+            _vm.SensitivityDetail = layer == MainViewModel.TrimAll
+                ? "applies to every layer"
+                : "this layer does not map the mouse to a stick";
             return;
         }
 

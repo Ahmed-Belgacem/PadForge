@@ -17,8 +17,11 @@ namespace PadForge.App;
 internal sealed class SensitivityOverrides
 {
     public const double Min = 0.10;
-    public const double Max = 10.00;
+    public const double Max = 20.00;
     public const double Step = 0.05;
+
+    /// <summary>Ratio one +/- click moves the trim by (multiplicative, so it is even across the range).</summary>
+    public const double Ratio = 1.15;
 
     private readonly Dictionary<string, Dictionary<int, double>> _profiles =
         new(StringComparer.OrdinalIgnoreCase);

@@ -356,6 +356,20 @@
 
                         <TextBlock Style="{StaticResource Field}" Text="Stick sensitivity" Margin="0,24,0,8"/>
 
+                        <ItemsControl ItemsSource="{Binding TrimTargets}" Margin="0,0,0,2">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource Chip}" Content="{Binding Label}"
+                                            Click="OnTrimTargetClick"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
                         <StackPanel Orientation="Horizontal">
                             <Button Style="{StaticResource ActionGhost}" Content="-" Width="36"
                                     IsEnabled="{Binding CanTrim}" Click="OnTrimDown"/>

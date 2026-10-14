@@ -81,6 +81,28 @@ public sealed class StickScopeVm : INotifyPropertyChanged
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
+/// <summary>
+/// One layer the user may edit the mouse-to-stick gain for. Only layers that
+/// actually drive the stick are offered — the OFF/passthrough layer is left out
+/// on purpose, because trimming it would do nothing.
+/// </summary>
+public sealed class TrimTarget : INotifyPropertyChanged
+{
+    public int Id { get; init; }
+    public string Label { get; init; } = "";
+
+    private bool _isSelected;
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set { if (_isSelected == value) return; _isSelected = value; Raise(); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Raise([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
 public sealed class MainViewModel : INotifyPropertyChanged
 {
     /// <summary>Half a scope, minus the dot's radius — how far the dot can travel.</summary>
@@ -92,6 +114,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<LayerRow> Layers { get; } = new();
     public ObservableCollection<ButtonCell> Buttons { get; } = new();
     public ObservableCollection<StickScopeVm> Scopes { get; } = new();
+
+    /// <summary>Layers the user can edit the mouse-to-stick gain for (no passthrough layer).</summary>
+    public ObservableCollection<TrimTarget> TrimTargets { get; } = new();
 
     public StickScopeVm LeftStick { get; } = new() { Title = "Left stick", Source = "keyboard" };
     public StickScopeVm RightStick { get; } = new() { Title = "Right stick", Source = "mouse" };
@@ -274,6 +299,37 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public bool CanTrim => _hasProfile;
 
+    /// <summary>Pseudo-layer id meaning "apply the same trim to every layer".</summary>
+    public const int TrimAll = -1;
+
+    /// <summary>
+    /// Which layer the +/- edits. This is deliberately <b>not</b> the live layer:
+    /// the engine may be sitting in the OFF layer while the user has the cursor
+    /// back, and trimming OFF would edit a layer that never drives the stick.
+    /// Defaults to "All" and only changes when the user picks a layer.
+    /// </summary>
+    public int TrimLayerId { get; private set; } = TrimAll;
+
+    public void SelectTrimLayer(int id)
+    {
+        TrimLayerId = id;
+        foreach (var t in TrimTargets)
+            t.IsSelected = t.Id == id;
+        Raise(nameof(TrimLayerId));
+        Raise(nameof(TrimLayerLabel));
+    }
+
+    public string TrimLayerLabel
+    {
+        get
+        {
+            if (TrimLayerId == TrimAll)
+                return "all layers";
+            return TrimTargets.FirstOrDefault(t => t.Id == TrimLayerId)?.Label
+                ?? (TrimLayerId == ProfileRuntime.BaseLayer ? "Base" : "Layer " + TrimLayerId);
+        }
+    }
+
     // ---- counters ----
 
     private string _seenText = "0";
@@ -357,6 +413,27 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 IsPassthrough = layer.IsPassthrough,
             });
         }
+
+        // The layers the user may trim: everything that drives the stick, i.e.
+        // everything except the OFF/passthrough layer. "All" comes first and is
+        // the default, so one knob moves base, ADS and para together.
+        TrimTargets.Clear();
+        TrimTargets.Add(new TrimTarget { Id = TrimAll, Label = "All" });
+        foreach (var layer in runtime.Layers.Values.OrderBy(l => l.Id))
+        {
+            if (layer.IsPassthrough)
+                continue;
+
+            TrimTargets.Add(new TrimTarget
+            {
+                Id = layer.Id,
+                Label = layer.Id == ProfileRuntime.BaseLayer
+                    ? "Base"
+                    : runtime.ShiftDescription(layer.Id),
+            });
+        }
+
+        SelectTrimLayer(TrimAll);
 
         LeftStick.Reset();
         RightStick.Reset();

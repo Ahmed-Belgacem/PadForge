@@ -1,3 +1,4 @@
+using PadForge.Core.Engine;
 using PadForge.Core.Input;
 using PadForge.Core.Output;
 using PadForge.Core.Rewasd;
@@ -7,6 +8,7 @@ using PadForge.Core.Rewasd;
 //   import <file.rewasd>     parse and summarise a reWASD config
 //   devices                  list the keyboards/mice the Interception driver exposes
 //   capture [sec] [--hide]   print raw input for a few seconds (--hide swallows it)
+//   run <file.rewasd>        RUN a profile: driver input in, virtual pad out
 
 if (args.Length > 0 && (args[0] == "import" || args[0] == "inspect"))
     return RunImport(args);
@@ -17,6 +19,9 @@ if (args.Length > 0 && args[0] == "devices")
 if (args.Length > 0 && args[0] == "capture")
     return RunCapture(args);
 
+if (args.Length > 0 && (args[0] == "run" || args[0] == "apply"))
+    return RunProfile(args);
+
 if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
 {
     Console.WriteLine("PadForge CLI");
@@ -24,6 +29,8 @@ if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
     Console.WriteLine("  import <file.rewasd>  parse and summarise a reWASD profile");
     Console.WriteLine("  devices               list keyboards/mice seen by the Interception driver");
     Console.WriteLine("  capture [sec] [--hide]  print raw input for N seconds; --hide swallows it");
+        Console.WriteLine("  run <file.rewasd> [sec] [--no-hide-mouse] [--dry-run]");
+    Console.WriteLine("                        run the profile: driver input -> virtual pad");
     return 0;
 }
 
@@ -243,6 +250,165 @@ static void PrintStick(string label, MouseStickSettings? s)
         Console.WriteLine("      curve X: " + string.Join(", ", s.CurveX.Select(c => $"{c.Value}@{c.Travel}")));
     if (s.CurveY.Count > 0)
         Console.WriteLine("      curve Y: " + string.Join(", ", s.CurveY.Select(c => $"{c.Value}@{c.Travel}")));
+}
+
+static int RunProfile(string[] args)
+{
+    if (args.Length < 2)
+    {
+        Console.WriteLine("usage: run <file.rewasd> [seconds] [--no-hide-mouse] [--verbose]");
+        return 2;
+    }
+
+    string path = args[1];
+    double seconds = 0;          // 0 = run until Ctrl+C
+    bool hideMouse = true;
+    bool dryRun = false;
+
+    for (int i = 2; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--no-hide-mouse":
+                hideMouse = false;
+                break;
+            case "--dry-run":
+                dryRun = true;
+                break;
+            default:
+                if (double.TryParse(args[i], out var parsed))
+                    seconds = parsed;
+                else
+                    Console.WriteLine("(ignoring unknown argument '" + args[i] + "')");
+                break;
+        }
+    }
+
+    if (!File.Exists(path))
+    {
+        Console.WriteLine("file not found: " + path);
+        return 2;
+    }
+
+    RewasdProfile profile;
+    try
+    {
+        profile = RewasdProfileLoader.Load(path);
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("could not parse: " + ex.GetType().Name + ": " + ex.Message);
+        return 1;
+    }
+
+    var runtime = ProfileRuntime.Build(profile, path);
+    PrintRuntime(runtime);
+
+    if (dryRun)
+    {
+        Console.WriteLine();
+        Console.WriteLine("(--dry-run: nothing was opened, nothing was captured.)");
+        return 0;
+    }
+
+    InterceptionInput input;
+    try
+    {
+        input = InterceptionInput.Open();
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("Could not open the Interception driver.");
+        Console.WriteLine("  " + ex.GetType().Name + ": " + ex.Message);
+        return 1;
+    }
+
+    using (input)
+    {
+        IVirtualPad pad;
+        try
+        {
+            pad = new Xbox360Pad();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Could not open the virtual pad. Is the ViGEmBus driver installed?");
+            Console.WriteLine("  " + ex.GetType().Name + ": " + ex.Message);
+            return 1;
+        }
+
+        using (pad)
+        {
+            using var engine = new RemapEngine(runtime, pad, input) { HideMouse = hideMouse };
+            using var cts = new CancellationTokenSource();
+
+            Console.CancelKeyPress += (_, e) =>
+            {
+                e.Cancel = true;   // stop the loop ourselves, don't kill the process
+                cts.Cancel();
+            };
+
+            if (seconds > 0)
+                cts.CancelAfter(TimeSpan.FromSeconds(seconds));
+
+            engine.LayerChanged += (id, layer) =>
+                Console.WriteLine($"  [layer] -> {id} ({runtime.ShiftDescription(id)})" +
+                                  (layer.IsPassthrough ? "   [off: real mouse + keyboard]" : ""));
+
+            engine.Status += line => Console.WriteLine($"  [status] {line}");
+
+            Console.WriteLine();
+            Console.WriteLine("Running. Mapped keys — and the mouse — are hidden from Windows and the game");
+            Console.WriteLine("while a remapping layer is active, and handed straight back in the off layer.");
+            Console.WriteLine(hideMouse
+                ? "To get your cursor back: press the config's off key (hold 0 / Home), or Ctrl+C here."
+                : "(--no-hide-mouse: the real mouse is left alone and does not feed the stick.)");
+            if (seconds > 0)
+                Console.WriteLine($"Will stop after {seconds:0.#}s.");
+            Console.WriteLine();
+
+            engine.Run(cts.Token);
+
+            Console.WriteLine();
+            Console.WriteLine("Stopped. Input handed back to Windows.");
+        }
+    }
+
+    return 0;
+}
+
+static void PrintRuntime(ProfileRuntime runtime)
+{
+    Console.WriteLine($"=== profile: {runtime.Name} ===");
+    if (!string.IsNullOrEmpty(runtime.SourcePath))
+        Console.WriteLine("file    : " + runtime.SourcePath);
+    if (runtime.ProcessNames.Count > 0)
+        Console.WriteLine("targets : " + string.Join(", ", runtime.ProcessNames));
+
+    foreach (var layer in runtime.Layers.Values.OrderBy(l => l.Id))
+    {
+        Console.WriteLine();
+        Console.WriteLine($"layer {layer.Id} — {runtime.ShiftDescription(layer.Id)}" +
+                          (layer.IsPassthrough ? "   [passthrough: nothing is remapped, everything is handed back]" : ""));
+
+        if (layer.Stick is not null)
+            Console.WriteLine($"  mouse -> right stick: smoothing={layer.Stick.Smoothing} noise={layer.Stick.NoiseFilter} " +
+                              $"scaleX={layer.Stick.ScaleFactorX} scaleY={layer.Stick.ScaleFactorY}");
+
+        foreach (var (key, bindings) in layer.Keys.OrderBy(k => k.Key))
+            Console.WriteLine($"  kb  {ProfileRuntime.KeyName(key),-10} -> {Join(bindings)}");
+
+        foreach (var (key, bindings) in layer.MouseButtons.OrderBy(k => k.Key))
+            Console.WriteLine($"  ms  {MouseName(key),-10} -> {Join(bindings)}");
+    }
+
+    static string Join(List<PadBinding> bindings) => string.Join(" + ", bindings);
+
+    static string MouseName(int id) => id switch
+    {
+        1 => "LMB", 2 => "RMB", 3 => "MMB", 4 => "X1", 5 => "X2",
+        _ => "btn" + id,
+    };
 }
 
 static int RunOutputSmokeTest()

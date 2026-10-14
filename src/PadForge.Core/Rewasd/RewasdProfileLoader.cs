@@ -83,13 +83,21 @@ public static class RewasdProfileLoader
         foreach (var m in mappings.EnumerateArray())
         {
             int? maskId = null;
+            int? shiftId = null;
             RewasdActivator? activator = null;
-            if (m.TryGetProperty("condition", out var cond) && cond.TryGetProperty("mask", out var mask))
+            if (m.TryGetProperty("condition", out var cond))
             {
-                if (mask.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number)
-                    maskId = id.GetInt32();
-                if (mask.TryGetProperty("activator", out var act))
-                    activator = new RewasdActivator(GetString(act, "type") ?? "", GetString(act, "mode"));
+                // shiftId is how reWASD says which layer a mapping lives in.
+                if (cond.TryGetProperty("shiftId", out var sid) && sid.ValueKind == JsonValueKind.Number)
+                    shiftId = sid.GetInt32();
+
+                if (cond.TryGetProperty("mask", out var mask))
+                {
+                    if (mask.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number)
+                        maskId = id.GetInt32();
+                    if (mask.TryGetProperty("activator", out var act))
+                        activator = new RewasdActivator(GetString(act, "type") ?? "", GetString(act, "mode"));
+                }
             }
 
             int? jumpToLayer = null;
@@ -122,6 +130,7 @@ public static class RewasdProfileLoader
             list.Add(new RewasdMapping
             {
                 MaskId = maskId,
+                ShiftId = shiftId,
                 Activator = activator,
                 JumpToLayer = jumpToLayer,
                 Gamepad = gamepad,

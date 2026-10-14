@@ -33,6 +33,14 @@ public sealed class InterceptionInput : IDisposable
     /// <summary>When true, keyboard strokes are consumed and never passed on.</summary>
     public bool HideKeyboard { get; set; }
 
+    /// <summary>
+    /// Optional per-event decision: return true to consume that one event. Used by
+    /// the engine, which has to swallow one key in the ADS layer but let the same
+    /// key through in the "off" layer. When null, the coarse
+    /// <see cref="HideMouse"/> / <see cref="HideKeyboard"/> flags apply instead.
+    /// </summary>
+    public Func<InputEvent, bool>? ShouldSwallow { get; set; }
+
     private InterceptionInput(IntPtr context)
     {
         _context = context;
@@ -102,7 +110,8 @@ public sealed class InterceptionInput : IDisposable
         {
             var ev = isMouse ? ParseMouse(device) : ParseKey(device);
 
-            if (!ShouldHide(ev))
+            bool swallow = ShouldSwallow is not null ? ShouldSwallow(ev) : ShouldHide(ev);
+            if (!swallow)
                 InterceptionApi.Send(_context, device, pointer);
 
             sink.Add(ev);

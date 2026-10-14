@@ -63,6 +63,14 @@ public sealed record RewasdGamepadAction(int ButtonId, string? Description)
 public sealed class RewasdMapping
 {
     public int? MaskId { get; init; }
+
+    /// <summary>
+    /// The layer ("shift") this mapping belongs to. Null = the default/base layer.
+    /// This is how reWASD attributes a mapping to a layer; for this config:
+    /// null = normal, 1 = off, 2 = ADS, 3 = "para".
+    /// </summary>
+    public int? ShiftId { get; init; }
+
     public RewasdActivator? Activator { get; init; }
     public int? JumpToLayer { get; init; }
     public bool UnmapsHardware { get; init; }

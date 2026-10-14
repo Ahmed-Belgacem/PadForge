@@ -9,6 +9,8 @@
     <AssemblyName>PadForge</AssemblyName>
     <RootNamespace>PadForge.App</RootNamespace>
     <ApplicationTitle>PadForge</ApplicationTitle>
+    <!-- The Interception driver needs elevation; ask for it up front. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

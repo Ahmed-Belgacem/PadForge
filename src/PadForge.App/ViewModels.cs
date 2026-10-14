@@ -172,6 +172,32 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public Visibility HintVisibility
         => string.IsNullOrEmpty(_hintText) ? Visibility.Collapsed : Visibility.Visible;
 
+    /// <summary>
+    /// Whether the physical mouse is hidden from Windows and the game while
+    /// remapping. On the wire this is the one switch that makes the game see only
+    /// the virtual pad instead of a real mouse — reWASD's "enhanced mouse mute".
+    /// </summary>
+    private bool _hideMouse = true;
+    public bool HideMouse
+    {
+        get => _hideMouse;
+        set
+        {
+            if (_hideMouse == value) return;
+            _hideMouse = value;
+            Raise();
+            Raise(nameof(HideMouseDetail));
+            HideMouseChanged?.Invoke(value);
+        }
+    }
+
+    public string HideMouseDetail => _hideMouse
+        ? "the game sees only the pad"
+        : "the real mouse keeps driving the game too";
+
+    /// <summary>Raised when the user flips the option, so it can be saved and applied live.</summary>
+    public event Action<bool>? HideMouseChanged;
+
     /// <summary>How to turn remapping off and on again, read from the profile itself.</summary>
     private string _toggleHint = "";
     public string ToggleHint

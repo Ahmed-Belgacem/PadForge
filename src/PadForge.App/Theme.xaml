@@ -110,6 +110,44 @@
         <Setter Property="Padding" Value="12,6"/>
     </Style>
 
+    <!-- A checkbox that reads on graphite: a square that turns amber when set. -->
+    <Style x:Key="Toggle" TargetType="CheckBox">
+        <Setter Property="FontFamily" Value="{StaticResource Face}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Foreground" Value="{StaticResource InkDim}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel Orientation="Horizontal" Background="Transparent">
+                        <Border x:Name="box" Width="15" Height="15" CornerRadius="2"
+                                Background="{StaticResource Panel}"
+                                BorderBrush="{StaticResource Hairline}" BorderThickness="1"
+                                VerticalAlignment="Center" Margin="0,0,9,0">
+                            <Path x:Name="tick" Data="M 1,4 L 4,7 L 10,1"
+                                  Stroke="{StaticResource Canvas}" StrokeThickness="2"
+                                  Visibility="Collapsed"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ContentPresenter VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="box" Property="Background" Value="{StaticResource Capture}"/>
+                            <Setter TargetName="box" Property="BorderBrush" Value="{StaticResource Capture}"/>
+                            <Setter TargetName="tick" Property="Visibility" Value="Visible"/>
+                            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="box" Property="BorderBrush" Value="{StaticResource Capture}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="KeyHint" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource PanelHi}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Hairline}"/>

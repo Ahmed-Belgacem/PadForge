@@ -42,6 +42,7 @@ public partial class MainWindow : Window
 
     private readonly MainViewModel _vm = new();
     private readonly SensitivityOverrides _overrides = new();
+    private readonly AppSettings _settings = AppSettings.Load();
     private readonly DispatcherTimer _timer;
 
     private ProfileRuntime? _runtime;
@@ -65,6 +66,11 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = _vm;
 
+        // Restore the remembered option before wiring the change handler, so
+        // loading settings does not immediately write them back out.
+        _vm.HideMouse = _settings.HideMouse;
+        _vm.HideMouseChanged += OnHideMouseChanged;
+
         _timer = new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(33),
@@ -87,6 +93,18 @@ public partial class MainWindow : Window
 
         if (App.StartProfile is { } start)
             LoadProfile(start);
+        else if (_settings.LastProfile is { Length: > 0 } last && File.Exists(last))
+            LoadProfile(last);
+    }
+
+    /// <summary>Keeps the hide-mouse option: remembered, and applied live if running.</summary>
+    private void OnHideMouseChanged(bool value)
+    {
+        _settings.HideMouse = value;
+        _settings.Save();
+
+        if (_engine is not null)
+            _engine.HideMouse = value;
     }
 
     private void OnTick(object? sender, EventArgs e)
@@ -164,6 +182,9 @@ public partial class MainWindow : Window
             _vm.LoadProfile(_runtime, path);
             RegisterToggleHotkey();
             UpdateSensitivityUi();
+
+            _settings.LastProfile = path;
+            _settings.Save();
         }
         catch (Exception ex)
         {
@@ -221,6 +242,7 @@ public partial class MainWindow : Window
         _engine = engine;
         _cts = new CancellationTokenSource();
 
+        engine.HideMouse = _vm.HideMouse;
         ApplyTrims(engine);
 
         if (_vm.TraceEnabled)

@@ -29,6 +29,13 @@ if (args.Length > 0 && (args[0] == "run" || args[0] == "apply"))
 if (args.Length > 0 && (args[0] == "measure" || args[0] == "identify"))
     return RunMeasure(args);
 
+if (args.Length > 0 && args[0] == "hidscan")
+{
+    foreach (var line in HidMouse.Diagnose())
+        Console.WriteLine(line);
+    return 0;
+}
+
 if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
 {
     Console.WriteLine("PadForge CLI");
@@ -42,6 +49,10 @@ if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
     Console.WriteLine("  measure [--out <csv>] [--slot N] [--watch] [--x-only]");
     Console.WriteLine("                        measure a running remapper's mouse->stick output");
     Console.WriteLine("                        (start reWASD on the profile first; PadForge off)");
+    Console.WriteLine("  measure --passive [--hid] [--seconds N] [--out <csv>] [--slot N]");
+    Console.WriteLine("                        same, but reads the physical mouse instead of");
+    Console.WriteLine("                        injecting — no driver, no admin needed. Add --hid");
+    Console.WriteLine("                        when the remapper hides the pointer (grabs it)");
     return 0;
 }
 
@@ -664,11 +675,23 @@ static int RunMeasure(string[] args)
     int[]? speedList = null;
     bool watch = false;
     bool xOnly = false;
+    bool passive = false;
+    bool hid = false;
+    double seconds = 20;
 
     for (int i = 1; i < args.Length; i++)
     {
         switch (args[i])
         {
+            case "--passive":
+                passive = true;
+                break;
+            case "--hid":
+                hid = true;
+                break;
+            case "--seconds":
+                if (i + 1 < args.Length && double.TryParse(args[++i], out var sec)) seconds = sec;
+                break;
             case "--out":
                 if (i + 1 < args.Length) outPath = args[++i];
                 break;
@@ -706,6 +729,11 @@ static int RunMeasure(string[] args)
         Console.WriteLine("XInput is not available, so the virtual pad cannot be read.");
         return 1;
     }
+
+    // Passive mode needs no driver: it reads the physical mouse with Raw Input and
+    // the remapper's pad with XInput, and injects nothing.
+    if (passive)
+        return RunPassiveMeasure(outPath, slot, seconds, hid);
 
     InterceptionInjector injector;
     try
@@ -795,7 +823,9 @@ static int RunMeasure(string[] args)
 
     try
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+        string? dir = Path.GetDirectoryName(Path.GetFullPath(outPath));
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
         using var writer = new StreamWriter(outPath, append: false);
         report.WriteCsv(writer);
         Console.WriteLine();
@@ -838,6 +868,78 @@ static int RunMeasureWatch()
         Console.WriteLine();
         Thread.Sleep(60);
     }
+}
+
+// Passive identification: no driver, nothing injected, nothing swallowed. PadForge
+// reads the physical mouse with Raw Input while reWASD drives its virtual pad; the
+// two are logged side by side because both watch the same hardware. This is the
+// measurement that works when the Interception driver is not installed.
+static int RunPassiveMeasure(string? outPath, int slot, double seconds, bool hid)
+{
+    Console.WriteLine("PadForge - passive mouse -> right stick capture");
+    Console.WriteLine("--------------------------------------------------");
+    Console.WriteLine(hid
+        ? "Reads the physical mouse straight from HID (below the pointer grab) and a"
+        : "Reads the physical mouse via Raw Input and a running remapper's virtual pad");
+    Console.WriteLine(hid
+        ? "running remapper's virtual pad (XInput). Use --hid when the remapper hides"
+        : "(XInput) at the same time. No driver is used, nothing is injected, and");
+    Console.WriteLine(hid
+        ? "the pointer; it still needs no driver and no admin."
+        : "nothing is swallowed, so the real mouse keeps working throughout.");
+    Console.WriteLine();
+    Console.WriteLine("Setup: reWASD is on, this profile is applied, remapping is ON, PadForge is");
+    Console.WriteLine("not running. Then move the mouse as prompted.");
+    Console.WriteLine();
+
+    if (slot < 0)
+    {
+        slot = PassiveMouseProbe.DetectSlot();
+        if (slot < 0)
+        {
+            Console.WriteLine("No XInput controller is present on slots 0-3.");
+            Console.WriteLine("Start reWASD with this profile applied and an XInput (\"360\") virtual pad.");
+            return 1;
+        }
+        Console.WriteLine($"auto-detected slot {slot}");
+        Console.WriteLine();
+    }
+
+    using var cts = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) =>
+    {
+        e.Cancel = true;
+        cts.Cancel();
+    };
+
+    var probe = new PassiveMouseProbe();
+    var report = probe.Run(
+        new PassiveOptions { Seconds = seconds, Slot = slot, UseHid = hid },
+        slot, XInputReader.Description, Console.Out, cts.Token);
+
+    report.WriteSummary(Console.Out);
+
+    outPath ??= Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "PadForge",
+        $"passive-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+
+    try
+    {
+        string? dir = Path.GetDirectoryName(Path.GetFullPath(outPath));
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+        using var writer = new StreamWriter(outPath, append: false);
+        report.WriteCsv(writer);
+        Console.WriteLine();
+        Console.WriteLine("raw samples -> " + Path.GetFullPath(outPath));
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("could not write the CSV: " + ex.Message);
+    }
+
+    return 0;
 }
 
 static int RunOutputSmokeTest(){

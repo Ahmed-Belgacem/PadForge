@@ -143,7 +143,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool HasProfile
     {
         get => _hasProfile;
-        private set { if (_hasProfile == value) return; _hasProfile = value; Raise(); Raise(nameof(CanStart)); }
+        private set
+        {
+            if (_hasProfile == value) return;
+            _hasProfile = value;
+            Raise();
+            Raise(nameof(CanStart));
+            Raise(nameof(CanTrim));
+        }
     }
 
     private string _statusText = "Load a .rewasd profile to begin.";
@@ -224,6 +231,22 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string ActiveTitle { get => _activeTitle; private set { if (_activeTitle == value) return; _activeTitle = value; Raise(); } }
     public string ActiveDetail { get => _activeDetail; private set { if (_activeDetail == value) return; _activeDetail = value; Raise(); } }
     public bool ActivePassthrough { get => _activePassthrough; private set { if (_activePassthrough == value) return; _activePassthrough = value; Raise(); } }
+
+    /// <summary>Layer the engine is in right now; the trim control targets this one.</summary>
+    public int ActiveLayerId { get; private set; } = ProfileRuntime.BaseLayer;
+
+    // ---- sensitivity trim ----
+
+    private string _sensitivityText = "1.00×";
+    public string SensitivityText { get => _sensitivityText; set => Set(ref _sensitivityText, value); }
+
+    private string _sensitivityLayerText = "Base layer";
+    public string SensitivityLayerText { get => _sensitivityLayerText; set => Set(ref _sensitivityLayerText, value); }
+
+    private string _sensitivityDetail = "load a profile to trim the mouse-to-stick gain";
+    public string SensitivityDetail { get => _sensitivityDetail; set => Set(ref _sensitivityDetail, value); }
+
+    public bool CanTrim => _hasProfile;
 
     // ---- counters ----
 
@@ -333,6 +356,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         foreach (var row in Layers)
             row.IsActive = row.Id == layerId;
+
+        ActiveLayerId = layerId;
 
         bool found = runtime.TryLayer(layerId, out var layer);
         ActiveTitle = layerId == ProfileRuntime.BaseLayer

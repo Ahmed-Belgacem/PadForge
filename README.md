@@ -43,7 +43,11 @@ PadForge/
    │  ├─ Input/             keyboard + mouse through the Interception driver
    │  │  ├─ InterceptionApi.cs      P/Invoke over interception.dll
    │  │  ├─ InterceptionInput.cs    read, and swallow, key/mouse events
+   │  │  ├─ InterceptionInjector.cs inject synthetic hardware mouse motion
+   │  │  ├─ XInputReader.cs         read a pad reWASD is presenting
    │  │  └─ InputEvent.cs           one raw event + scan-code names
+   │  ├─ Identify/
+   │  │  └─ MouseStickProbe.cs      measure reWASD's mouse->stick curve
    │  ├─ Engine/            the remapper
    │  │  ├─ ResponseCurve.cs        stick curve, from the config's own points
    │  │  ├─ MouseStickConverter.cs  mouse -> right stick
@@ -151,15 +155,28 @@ plus a "jump back" rule inside the off layer; as a toggle the second press is wh
 brings remapping back, which is what the key effectively does in reWASD and what the
 old AutoHotkey build did.
 
-### The stop hotkey
+### Start / stop hotkey
 
 While the engine runs, the mouse belongs to it, so the **Stop** button cannot be
 clicked. PadForge registers a Windows hotkey on the first key that *no layer* in the
 profile maps — normally **F9**, then F10, F11, F12, F8 — and shows it in the footer.
-It works because the engine only swallows what the active layer knows about, so an
-unmapped key always reaches Windows and the hotkey fires.
+
+It is registered as soon as a profile loads, so it is a **start/stop toggle**: one
+press starts remapping, the next press stops it. It works while running because the
+engine only swallows what the active layer knows about, so an unmapped key always
+reaches Windows and the hotkey fires.
 
 The profile's own off key still works as well: in the reference config, `0` (or Home).
+
+### Sensitivity trim
+
+The mouse→stick gain (`scaleFactorX` / `scaleFactorY`) comes from the profile, but the
+*feel* also depends on how the engine turns that number into stick travel. Under
+**Stick sensitivity** the active layer's gain can be nudged **live** — `-` and `+`
+step by 0.05, `Reset` returns to 1.00× — and the readout shows the effective scale, for
+example `scaleX 400 → 480`. It is a multiplier on the config's own numbers: **1.00× is
+exactly what the `.rewasd` file says**. The value is remembered per profile and layer
+in `%LOCALAPPDATA%\PadForge\overrides.json`, so the original file is never rewritten.
 
 If the app ever exits unexpectedly it writes `padforge-crash.log` next to the exe.
 
@@ -185,7 +202,39 @@ What the reference config (`!vortex1M-BO7 & WZ`) exercised, and what was done:
 The one thing that is a **model rather than a port** is the mouse-count → stick
 deflection step. reWASD does not publish its transfer function, so PadForge builds
 one out of the config's own numbers (scale factors, smoothing, noise filter, response
-curve) — see `MouseStickConverter`. If the feel is off, that is the part to calibrate.
+curve) — see `MouseStickConverter`. If the feel is off, that is the part to calibrate,
+and the way to calibrate it is to **measure reWASD itself** rather than guess (below).
+
+## Measuring reWASD's own mouse→stick curve
+
+The transfer function is the only part of the feel that is not written down in the
+config, so PadForge measures it: feed the machine a known mouse motion, read what
+reWASD writes to its virtual pad, and fit the curve from the numbers.
+
+The harness is deliberately **out of process and black-box**. It drives reWASD's
+already-installed, already-signed stack; it does not read or modify reWASD's binaries.
+
+| Piece | What it does |
+|---|---|
+| `Core/Input/InterceptionInjector.cs` | injects mouse motion **through the driver**, so reWASD's filter sees it as real hardware (not `SendInput`) |
+| `Core/Input/XInputReader.cs` | reads the pad reWASD is presenting (`XInputGetStateEx`, ordinal 100) |
+| `Core/Identify/MouseStickProbe.cs` | runs the known motions, pairs them with the observed sticks, writes the CSV + summary |
+
+```powershell
+# sanity check: print every XInput slot's sticks/triggers, live
+C:\Users\FSOS\.dotnet\dotnet.exe run --project .\src\PadForge.Cli -c Release -- measure --watch
+
+# capture the curve (reWASD running with the profile applied and remapping ON,
+# PadForge itself NOT running)
+C:\Users\FSOS\.dotnet\dotnet.exe run --project .\src\PadForge.Cli -c Release -- measure `
+    --profile "C:\path\to\profile.rewasd" `
+    --out "$env:LOCALAPPDATA\PadForge\rewasd-mouse-stick.csv"
+```
+
+The `measure` command needs both sides: reWASD applying the profile, and nothing of
+ours touching the mouse. `--x-only` drives a single axis, `--speed` sets counts/second,
+`--slot` picks an XInput slot, and `--hold` waits before it starts so there is time to
+focus the game window.
 
 ## Build & run
 
@@ -215,6 +264,7 @@ with `-p:InterceptionSource=<path>`, or set `PADFORGE_INTERCEPTION_DLL` at run t
 - [x] **M3** — `run`: drive the pad from the imported profile (mouse→right stick, keys→buttons, mapped inputs swallowed)
 - [x] **M4** — WPF GUI: pick a profile, Start/Stop, live layer + stick + traffic readout, no CLI needed
 - [x] **M4b** — config fidelity: layer inheritance (`unheritableMasks`), the off key as a toggle, additive stick bias (recoil), stick-setting inheritance, and `audit` to prove what is honoured
+- [x] **M4c** — feel: fix mouse-button parsing (the LT/para layers), fix multi-target masks, add live per-layer sensitivity trim, make the stop hotkey a start/stop toggle, and add the reWASD measurement harness (`measure` / `identify`)
 - [ ] **M5** — run as a Windows service, per-game profile switching, DualShock/DualSense output
 
 ## Ground rules

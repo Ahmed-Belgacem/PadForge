@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     };
 
     private readonly MainViewModel _vm = new();
+    private readonly SensitivityOverrides _overrides = new();
     private readonly DispatcherTimer _timer;
 
     private ProfileRuntime? _runtime;
@@ -55,6 +56,7 @@ public partial class MainWindow : Window
     private HwndSource? _source;
     private int _hotkeyId;
     private bool _hotkeyRegistered;
+    private string _hotkeyName = "";
 
     private StreamWriter? _trace;
 
@@ -95,11 +97,14 @@ public partial class MainWindow : Window
         var snapshot = _engine.Snapshot();
         _vm.Update(snapshot);
         _vm.SetActiveLayer(snapshot.Layer, _runtime);
+        UpdateSensitivityUi();
     }
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _timer.Stop();
+
+        UnregisterToggleHotkey();
 
         if (_source is not null)
         {
@@ -157,6 +162,8 @@ public partial class MainWindow : Window
             var profile = RewasdProfileLoader.Load(path);
             _runtime = ProfileRuntime.Build(profile, path);
             _vm.LoadProfile(_runtime, path);
+            RegisterToggleHotkey();
+            UpdateSensitivityUi();
         }
         catch (Exception ex)
         {
@@ -214,13 +221,18 @@ public partial class MainWindow : Window
         _engine = engine;
         _cts = new CancellationTokenSource();
 
+        ApplyTrims(engine);
+
         if (_vm.TraceEnabled)
             engine.Trace = OpenTrace(_runtime);
 
         engine.LayerChanged += (id, _) => Dispatcher.BeginInvoke(() =>
         {
             if (_runtime is not null)
+            {
                 _vm.SetActiveLayer(id, _runtime);
+                UpdateSensitivityUi();
+            }
         });
 
         engine.Started += () => Dispatcher.BeginInvoke(() =>
@@ -232,7 +244,6 @@ public partial class MainWindow : Window
 
         _vm.IsRunning = true;
         _vm.StatusText = "Starting…";
-        RegisterStopHotkey();
 
         var token = _cts.Token;
         _loop = Task.Run(() => engine.Run(token), token);
@@ -261,7 +272,8 @@ public partial class MainWindow : Window
         if (_engine is null && _pad is null && _input is null && _cts is null)
             return;
 
-        UnregisterStopHotkey();
+        // The toggle hotkey stays registered across a stop, so it can start the
+        // engine again.
 
         try { _engine?.Dispose(); } catch { /* already gone */ }
         try { _pad?.Dispose(); } catch { /* already gone */ }
@@ -278,6 +290,7 @@ public partial class MainWindow : Window
         _vm.IsRunning = false;
         _vm.Reset();
         _vm.StatusText = "Stopped. Every key and the mouse are back with Windows.";
+        UpdateSensitivityUi();
     }
 
     // ---- trace ----
@@ -343,16 +356,27 @@ public partial class MainWindow : Window
         _trace = null;
     }
 
-    // ---- stop hotkey ----
+    // ---- toggle hotkey ----
+    //
+    // The engine swallows the mouse, so the window's own buttons cannot be
+    // clicked while it runs. The escape hatch is one key that no layer of the
+    // profile maps: the engine only hides what the active layer knows about, so
+    // an unmapped key always reaches Windows and the hotkey fires.
+    //
+    // It is registered as soon as a profile loads, not when the engine starts,
+    // because it is the same key that starts the engine: one press starts
+    // remapping, the next stops it.
     //
     // Once the engine is capturing, the mouse belongs to the engine, so the
     /// Stop button cannot be clicked. The escape hatch is a key that no layer in
     /// the profile maps: the engine only swallows what the active layer knows
     /// about, so an unmapped key always reaches Windows and the hotkey fires.
 
-    private void RegisterStopHotkey()
+    private void RegisterToggleHotkey()
     {
-        if (_runtime is null || _hotkeyRegistered || _hwnd == IntPtr.Zero)
+        UnregisterToggleHotkey();
+
+        if (_runtime is null || _hwnd == IntPtr.Zero)
             return;
 
         var key = ChooseFreeKey(_runtime);
@@ -364,15 +388,17 @@ public partial class MainWindow : Window
             return;
 
         _hotkeyRegistered = true;
-        _vm.HintText = "Press " + key.Value.Name + " to stop";
+        _hotkeyName = key.Value.Name;
+        _vm.HintText = _hotkeyName + "  ·  start / stop";
     }
 
-    private void UnregisterStopHotkey()
+    private void UnregisterToggleHotkey()
     {
         if (_hotkeyRegistered && _hwnd != IntPtr.Zero)
             UnregisterHotKey(_hwnd, _hotkeyId);
 
         _hotkeyRegistered = false;
+        _hotkeyName = "";
         _vm.HintText = "";
     }
 
@@ -402,11 +428,91 @@ public partial class MainWindow : Window
     {
         if (msg == WmHotKey && wParam.ToInt32() == _hotkeyId)
         {
-            _vm.StatusText = "Stopping…";
-            _cts?.Cancel();
+            if (_cts is not null)
+            {
+                _vm.StatusText = "Stopping…";
+                _cts.Cancel();
+            }
+            else
+            {
+                StartEngine();
+            }
+
             handled = true;
         }
 
         return IntPtr.Zero;
+    }
+
+    // ---- live sensitivity trim ----
+    //
+    // The config's scaleFactorX/Y is one number PadForge and reWASD share, but the
+    // feel also depends on how each turns that number into travel. This trims the
+    // active layer's gain live, as a multiplier on the config's own scale factors,
+    // and remembers it per profile. 1.00 is exactly what the .rewasd file says.
+
+    private double TrimFor(int layer)
+        => _runtime is null ? 1.0 : _overrides.Get(_runtime.SourcePath, layer);
+
+    private void OnTrimDown(object sender, RoutedEventArgs e) => NudgeTrim(-SensitivityOverrides.Step);
+    private void OnTrimUp(object sender, RoutedEventArgs e) => NudgeTrim(+SensitivityOverrides.Step);
+    private void OnTrimReset(object sender, RoutedEventArgs e) => SetTrim(1.0);
+
+    private void NudgeTrim(double delta)
+    {
+        if (_runtime is null)
+            return;
+
+        SetTrim(TrimFor(_vm.ActiveLayerId) + delta);
+    }
+
+    private void SetTrim(double value)
+    {
+        if (_runtime is null)
+            return;
+
+        int layer = _vm.ActiveLayerId;
+        value = Math.Clamp(Math.Round(value, 2), SensitivityOverrides.Min, SensitivityOverrides.Max);
+
+        _overrides.Set(_runtime.SourcePath, layer, value);
+        _engine?.SetLayerTrim(layer, (float)value);
+        UpdateSensitivityUi();
+    }
+
+    /// <summary>Re-applies every remembered trim when a run starts.</summary>
+    private void ApplyTrims(RemapEngine engine)
+    {
+        if (_runtime is null)
+            return;
+
+        foreach (var id in _runtime.Layers.Keys)
+            engine.SetLayerTrim(id, (float)TrimFor(id));
+    }
+
+    private void UpdateSensitivityUi()
+    {
+        if (_runtime is null)
+        {
+            _vm.SensitivityText = "1.00×";
+            _vm.SensitivityLayerText = "no profile";
+            _vm.SensitivityDetail = "load a profile to trim the mouse-to-stick gain";
+            return;
+        }
+
+        int layer = _vm.ActiveLayerId;
+        double trim = TrimFor(layer);
+
+        _vm.SensitivityText = trim.ToString("0.00") + "×";
+        _vm.SensitivityLayerText = _vm.ActiveTitle;
+
+        if (!_runtime.TryLayer(layer, out var runtimeLayer) || runtimeLayer.Stick is not { } stick)
+        {
+            _vm.SensitivityDetail = "this layer does not map the mouse to a stick";
+            return;
+        }
+
+        _vm.SensitivityDetail =
+            $"scaleX {stick.ScaleFactorX} → {stick.ScaleFactorX * trim:0}    " +
+            $"scaleY {stick.ScaleFactorY} → {stick.ScaleFactorY * trim:0}";
     }
 }

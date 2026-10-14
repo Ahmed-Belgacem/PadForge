@@ -347,7 +347,28 @@
                                        HorizontalAlignment="Right" VerticalAlignment="Center"/>
                         </Grid>
 
-                        <TextBlock Style="{StaticResource Field}" Text="Traffic" Margin="0,24,0,10"/>
+                        <TextBlock Style="{StaticResource Field}" Text="Stick sensitivity" Margin="0,24,0,8"/>
+
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource ActionGhost}" Content="-" Width="36"
+                                    IsEnabled="{Binding CanTrim}" Click="OnTrimDown"/>
+                            <TextBlock Style="{StaticResource DataStrong}" Text="{Binding SensitivityText}"
+                                       MinWidth="64" Margin="8,0,8,0"
+                                       TextAlignment="Center" VerticalAlignment="Center"/>
+                            <Button Style="{StaticResource ActionGhost}" Content="+" Width="36"
+                                    IsEnabled="{Binding CanTrim}" Click="OnTrimUp"/>
+                            <Button Style="{StaticResource ActionGhost}" Content="Reset"
+                                    Margin="8,0,0,0" IsEnabled="{Binding CanTrim}" Click="OnTrimReset"/>
+                        </StackPanel>
+
+                        <TextBlock Style="{StaticResource Field}" Margin="0,8,0,0"
+                                   Text="{Binding SensitivityLayerText}"/>
+                        <TextBlock Style="{StaticResource Data}" FontSize="10.5" Margin="0,4,0,0"
+                                   Foreground="{StaticResource InkFaint}"
+                                   TextWrapping="Wrap" MaxWidth="220"
+                                   Text="{Binding SensitivityDetail}"/>
+
+                        <TextBlock Style="{StaticResource Field}" Text="Traffic" Margin="0,22,0,10"/>
 
                         <Grid>
                             <Grid.ColumnDefinitions>

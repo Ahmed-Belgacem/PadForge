@@ -40,13 +40,29 @@ PadForge/
 ├─ PadForge.sln
 └─ src/
    ├─ PadForge.Core/        the engine (no UI)
-   │  └─ Output/
-   │     ├─ PadTypes.cs     PadButton / PadAxis — controller-agnostic names
-   │     ├─ IVirtualPad.cs  the output interface
-   │     └─ Xbox360Pad.cs   ViGEmBus implementation      ← done, verified
+   │  ├─ Output/
+   │  │  ├─ PadTypes.cs     PadButton / PadAxis — controller-agnostic names
+   │  │  ├─ IVirtualPad.cs  the output interface
+   │  │  └─ Xbox360Pad.cs   ViGEmBus implementation      ← done, verified
+   │  └─ Rewasd/
+   │     ├─ RewasdProfile.cs        model of a .rewasd file
+   │     └─ RewasdProfileLoader.cs  JSON reader            ← done, verified
    ├─ PadForge.Cli/         console harness for testing the core
    └─ PadForge.App/         (planned) WPF GUI
 ```
+
+## Importing reWASD configs
+
+`.rewasd` files are **plain JSON**, so PadForge can load any config — including
+ones other people share — with no conversion:
+
+```powershell
+C:\Users\FSOS\.dotnet\dotnet.exe run --project .\src\PadForge.Cli -c Release -- import "C:\path\to\profile.rewasd"
+```
+
+It prints the shifts (layers), masks, mappings, and the mouse→stick tuning
+(scale factors, smoothing, noise filter, response curve) per layer.
+
 
 ## Build & run
 
@@ -65,9 +81,10 @@ Open **joy.cpl** (Win+R → `joy.cpl`) or any gamepad tester while it runs.
 ## Roadmap
 
 - [x] **M0** — virtual Xbox 360 pad via ViGEmBus (verified end-to-end)
+- [x] **M0b** — `.rewasd` importer: load any reWASD profile, including ones other people share (verified on 4 configs)
 - [ ] **M1** — input capture: read keyboard + mouse with Interception (P/Invoke), and hide the real mouse
 - [ ] **M2** — mapping engine: devices, masks, activators (tap/hold/toggle/double), shift layers
-- [ ] **M3** — load a profile (our own JSON format, seeded from the decoded reWASD config)
+- [ ] **M3** — run a loaded profile (drive the pad from the imported mappings + mouse-stick model)
 - [ ] **M4** — WPF GUI: profile list, mapping editor, live pad tester
 - [ ] **M5** — run as a Windows service, hide devices, per-game profile switching
 

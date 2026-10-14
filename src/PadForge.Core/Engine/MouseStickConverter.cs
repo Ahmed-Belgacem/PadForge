@@ -43,6 +43,14 @@ public sealed class MouseStickConverter
 
     public bool InvertY { get; set; }
 
+    /// <summary>
+    /// A multiplier on the config's own scale factors, set from the UI while the
+    /// engine runs. 1.0 is exactly the config. It multiplies the gain before the
+    /// response curve, so it behaves like editing scaleFactorX/Y in reWASD rather
+    /// than squashing the curve's shape.
+    /// </summary>
+    public double Trim { get; set; } = 1.0;
+
     public void Add(int dx, int dy)
     {
         int noise = _settings.NoiseFilter;
@@ -69,8 +77,9 @@ public sealed class MouseStickConverter
         _accumX *= decay;
         _accumY *= decay;
 
-        double x = ToAxis(_accumX * Gain(_settings.ScaleFactorX), _curveX);
-        double y = ToAxis(_accumY * Gain(_settings.ScaleFactorY), _curveY);
+        double gain = Trim;
+        double x = ToAxis(_accumX * Gain(_settings.ScaleFactorX * gain), _curveX);
+        double y = ToAxis(_accumY * Gain(_settings.ScaleFactorY * gain), _curveY);
 
         // Windows mouse Y grows downwards; the stick's Y grows upwards.
         short stickY = (short)-y;
@@ -80,7 +89,7 @@ public sealed class MouseStickConverter
         return ((short)x, stickY);
     }
 
-    private static double Gain(int scaleFactor) => scaleFactor / 100.0;
+    private static double Gain(double scaleFactor) => scaleFactor / 100.0;
 
     /// <summary>
     /// How fast the accumulator bleeds off, derived from the config's

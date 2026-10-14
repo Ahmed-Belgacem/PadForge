@@ -150,10 +150,8 @@ public sealed class InterceptionInput : IDisposable
         InputKind kind;
         if ((state & (InterceptionApi.MouseWheel)) != 0)
             kind = InputKind.MouseWheel;
-        else if ((state & 0x0FF) != 0)
-            kind = (state & (InterceptionApi.MouseLeftUp | InterceptionApi.MouseRightUp |
-                             InterceptionApi.MouseMiddleUp | InterceptionApi.MouseButton4Up |
-                             InterceptionApi.MouseButton5Up)) != 0
+        else if ((state & InterceptionApi.MouseButtonsAny) != 0)
+            kind = (state & InterceptionApi.MouseButtonsUp) != 0
                 ? InputKind.MouseButtonUp
                 : InputKind.MouseButtonDown;
         else

@@ -1,4 +1,5 @@
 using PadForge.Core.Engine;
+using PadForge.Core.Identify;
 using PadForge.Core.Input;
 using PadForge.Core.Output;
 using PadForge.Core.Rewasd;
@@ -25,6 +26,9 @@ if (args.Length > 0 && args[0] == "capture")
 if (args.Length > 0 && (args[0] == "run" || args[0] == "apply"))
     return RunProfile(args);
 
+if (args.Length > 0 && (args[0] == "measure" || args[0] == "identify"))
+    return RunMeasure(args);
+
 if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
 {
     Console.WriteLine("PadForge CLI");
@@ -35,6 +39,9 @@ if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
     Console.WriteLine("  capture [sec] [--hide]  print raw input for N seconds; --hide swallows it");
         Console.WriteLine("  run <file.rewasd> [sec] [--no-hide-mouse] [--dry-run] [--trace <file>]");
     Console.WriteLine("                        run the profile: driver input -> virtual pad");
+    Console.WriteLine("  measure [--out <csv>] [--slot N] [--watch] [--x-only]");
+    Console.WriteLine("                        measure a running remapper's mouse->stick output");
+    Console.WriteLine("                        (start reWASD on the profile first; PadForge off)");
     return 0;
 }
 
@@ -639,8 +646,201 @@ static void PrintRuntime(ProfileRuntime runtime)
     };
 }
 
-static int RunOutputSmokeTest()
+// Black-box identification of a *running* remapper's mouse -> stick behaviour.
+//
+// PadForge's own mouse-to-stick step is a model of reWASD's, because reWASD does
+// not publish its transfer function. This command measures the real thing: it
+// injects known mouse motion at the driver level (so the target remapper sees it
+// as real hardware) and reads back what that remapper sends to its virtual pad.
+//
+// It never reads or modifies the other program's files — it only watches its input
+// and output. That is ordinary system identification, not reverse engineering.
+static int RunMeasure(string[] args)
 {
+    string? outPath = null;
+    string? profilePath = null;
+    int slot = -1;
+    int holdMs = 600;
+    int[]? speedList = null;
+    bool watch = false;
+    bool xOnly = false;
+
+    for (int i = 1; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--out":
+                if (i + 1 < args.Length) outPath = args[++i];
+                break;
+            case "--profile":
+                if (i + 1 < args.Length) profilePath = args[++i];
+                break;
+            case "--slot":
+                if (i + 1 < args.Length && int.TryParse(args[++i], out var sl)) slot = sl;
+                break;
+            case "--hold":
+                if (i + 1 < args.Length && int.TryParse(args[++i], out var h)) holdMs = h;
+                break;
+            case "--speed":
+                if (i + 1 < args.Length)
+                    speedList = args[++i]
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Select(s => int.TryParse(s, out var v) ? v : -1)
+                        .Where(v => v > 0)
+                        .ToArray();
+                break;
+            case "--watch":
+                watch = true;
+                break;
+            case "--x-only":
+                xOnly = true;
+                break;
+            default:
+                Console.WriteLine("(ignoring unknown argument '" + args[i] + "')");
+                break;
+        }
+    }
+
+    if (!XInputReader.Available)
+    {
+        Console.WriteLine("XInput is not available, so the virtual pad cannot be read.");
+        return 1;
+    }
+
+    InterceptionInjector injector;
+    try
+    {
+        injector = InterceptionInjector.Open();
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("Could not open the Interception driver.");
+        Console.WriteLine("  " + ex.GetType().Name + ": " + ex.Message);
+        return 1;
+    }
+
+    using var probe = new MouseStickProbe(injector);
+
+    if (watch)
+        return RunMeasureWatch();
+
+    var options = new ProbeOptions
+    {
+        HoldMs = holdMs,
+        TestY = !xOnly,
+        Slot = slot,
+        Speeds = speedList is { Length: > 0 } ? speedList : new ProbeOptions().Speeds,
+    };
+
+    Console.WriteLine("PadForge - measure a running remapper's mouse -> right stick");
+    Console.WriteLine("------------------------------------------------------------");
+    Console.WriteLine("Injects real mouse motion at the driver level and reads the virtual pad");
+    Console.WriteLine("back. It does not read or touch reWASD's files.");
+    Console.WriteLine();
+
+    if (profilePath is not null)
+    {
+        if (!File.Exists(profilePath))
+        {
+            Console.WriteLine("reference config not found: " + profilePath);
+        }
+        else
+        {
+            try
+            {
+                var reference = RewasdProfileLoader.Load(profilePath).MouseStick;
+                if (reference is not null)
+                    Console.WriteLine($"reference config: scaleX={reference.ScaleFactorX} " +
+                                      $"scaleY={reference.ScaleFactorY} smoothing={reference.Smoothing} " +
+                                      $"noiseFilter={reference.NoiseFilter}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("(could not read the reference config: " + ex.Message + ")");
+            }
+        }
+    }
+
+    Console.WriteLine();
+    Console.WriteLine("Before running: reWASD is on, this profile is applied, remapping is ON,");
+    Console.WriteLine("and PadForge is not running. Do not touch the mouse until it finishes.");
+    Console.WriteLine();
+
+    int slotIndex = options.Slot;
+    if (slotIndex < 0)
+    {
+        Console.WriteLine("detecting the virtual pad...");
+        slotIndex = probe.DetectSlot(Console.Out);
+        if (slotIndex < 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("No XInput controller answered to injected mouse motion.");
+            Console.WriteLine("  - is remapping ON in reWASD, with the mouse-to-stick mapping active?");
+            Console.WriteLine("  - is the profile's virtual pad an XInput (\"360\") device?");
+            Console.WriteLine("  - try 'measure --watch' and move the mouse by hand to see what changes.");
+            return 1;
+        }
+    }
+
+    Console.WriteLine($"using slot {slotIndex}");
+    Console.WriteLine();
+
+    var report = probe.Run(options, slotIndex, XInputReader.Description, Console.Out);
+    report.WriteSummary(Console.Out);
+
+    outPath ??= Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "PadForge",
+        $"measure-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+
+    try
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+        using var writer = new StreamWriter(outPath, append: false);
+        report.WriteCsv(writer);
+        Console.WriteLine();
+        Console.WriteLine("raw samples -> " + Path.GetFullPath(outPath));
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("could not write the CSV: " + ex.Message);
+    }
+
+    return 0;
+}
+
+static int RunMeasureWatch()
+{
+    var slots = XInputReader.ConnectedSlots();
+    if (slots.Count == 0)
+    {
+        Console.WriteLine("No XInput controllers are connected.");
+        return 1;
+    }
+
+    Console.WriteLine($"watching slots {string.Join(", ", slots)} via {XInputReader.Description}");
+    Console.WriteLine("move the mouse and press buttons; Ctrl+C stops.");
+    Console.WriteLine();
+
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    while (true)
+    {
+        var line = new System.Text.StringBuilder();
+        line.Append($"{clock.Elapsed.TotalSeconds,7:0.0}s ");
+        foreach (var s in slots)
+        {
+            if (!XInputReader.TryRead(s, out var v))
+                continue;
+            Console.Write(line.ToString());
+            Console.Write($" | slot{s} t{s}  L{v.LeftX,6},{v.LeftY,6}  R{v.RightX,6},{v.RightY,6} " +
+                          $"T {v.LeftTrigger,3},{v.RightTrigger,3}  btn {v.Buttons:X4}");
+        }
+        Console.WriteLine();
+        Thread.Sleep(60);
+    }
+}
+
+static int RunOutputSmokeTest(){
     Console.OutputEncoding = System.Text.Encoding.UTF8;
     Console.WriteLine("PadForge — output smoke test (virtual Xbox 360 pad)");
     Console.WriteLine("-----------------------------------------------------");

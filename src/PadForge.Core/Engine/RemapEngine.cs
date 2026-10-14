@@ -41,6 +41,14 @@ public sealed class RemapEngine : IDisposable
 
     private readonly Sticks _stickAccum = new();
 
+    /// <summary>
+    /// Per-layer sensitivity multiplier, set from a UI while the engine runs.
+    /// 1.0 means "use the config's own scale factors", which is the default. Float
+    /// on purpose: reads and writes of a float are atomic, so the UI thread can
+    /// change it mid-run without a lock on the hot path.
+    /// </summary>
+    private readonly float[] _trim;
+
     private int _layer = ProfileRuntime.BaseLayer;
 
     /// <summary>
@@ -58,6 +66,12 @@ public sealed class RemapEngine : IDisposable
         _pad = pad;
         _input = input;
 
+        int maxLayer = ProfileRuntime.BaseLayer;
+        foreach (var id in profile.Layers.Keys)
+            maxLayer = Math.Max(maxLayer, id);
+        _trim = new float[maxLayer + 2];
+        Array.Fill(_trim, 1f);
+
         // Force the very first report to carry every axis, so the pad starts in a
         // known state instead of inheriting whatever the last program left.
         Array.Fill(_sentAxes, short.MinValue);
@@ -74,6 +88,26 @@ public sealed class RemapEngine : IDisposable
 
     /// <summary>When false the real mouse keeps working and does not feed the stick.</summary>
     public bool HideMouse { get; set; } = true;
+
+    /// <summary>Smallest and largest sensitivity trim a UI may set.</summary>
+    public const float MinTrim = 0.10f;
+    public const float MaxTrim = 10.00f;
+
+    /// <summary>
+    /// Per-layer sensitivity multiplier for the mouse-to-stick gain. 1.0 uses the
+    /// config's own scaleFactorX/Y. Safe to call from another thread while running.
+    /// </summary>
+    public float LayerTrim(int layer) =>
+        layer >= 0 && layer < _trim.Length ? Volatile.Read(ref _trim[layer]) : 1f;
+
+    public void SetLayerTrim(int layer, float value)
+    {
+        if (layer < 0 || layer >= _trim.Length)
+            return;
+        if (float.IsNaN(value) || float.IsInfinity(value))
+            return;
+        Volatile.Write(ref _trim[layer], Math.Clamp(value, MinTrim, MaxTrim));
+    }
 
     /// <summary>How long to sleep when no input is pending.</summary>
     public int IdleSleepMs { get; set; } = 1;
@@ -402,7 +436,10 @@ public sealed class RemapEngine : IDisposable
         var stick = Stick();
         short rx = 0, ry = 0;
         if (active && HideMouse)
+        {
+            stick.Trim = LayerTrim(_layer);
             (rx, ry) = stick.Step(dtMs);
+        }
         else
             stick.Reset();
 

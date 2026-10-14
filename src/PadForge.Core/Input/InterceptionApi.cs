@@ -36,6 +36,20 @@ public static class InterceptionApi
     public const ushort MouseButton5Up = 0x200;
     public const ushort MouseWheel = 0x400;
 
+    /// <summary>
+    /// Any mouse button bit, down or up, buttons 1 to 5. Buttons 4 and 5 live in
+    /// bits 0x040..0x200, above the low byte that only covers the first three — a
+    /// mask that stops at 0x0FF silently mistakes X2 for a mouse move.
+    /// </summary>
+    public const ushort MouseButtonsAny =
+        MouseLeftDown | MouseLeftUp | MouseRightDown | MouseRightUp |
+        MouseMiddleDown | MouseMiddleUp | MouseButton4Down | MouseButton4Up |
+        MouseButton5Down | MouseButton5Up;
+
+    /// <summary>The "button came up" half of <see cref="MouseButtonsAny"/>.</summary>
+    public const ushort MouseButtonsUp =
+        MouseLeftUp | MouseRightUp | MouseMiddleUp | MouseButton4Up | MouseButton5Up;
+
     public const ushort MouseFlagsAbsolute = 0x01;
 
     /// <summary>sizeof(InterceptionMouseStroke) == 20; 24 gives headroom.</summary>

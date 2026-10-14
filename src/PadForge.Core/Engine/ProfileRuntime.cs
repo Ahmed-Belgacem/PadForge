@@ -77,7 +77,7 @@ public sealed class ProfileRuntime
         foreach (var mapping in profile.Mappings)
         {
             if (mapping.ShiftId is null)
-                runtime.AddMapping(profile, mapping, runtime._layers[BaseLayer], overwrite: false);
+                runtime.AddMapping(profile, mapping, runtime._layers[BaseLayer]);
         }
 
         // Then every shift. reWASD layers are the base layer plus the shift's own
@@ -135,18 +135,35 @@ public sealed class ProfileRuntime
                 continue;                              // the shift replaces it
             if (!shift.InheritsMask(maskId))
                 continue;                              // the shift opts out of this one
-            AddMapping(profile, mapping, layer, overwrite: false);
+            AddMapping(profile, mapping, layer);
+        }
+
+        // The shift's own mappings replace the inherited ones for the masks it
+        // redefines. The clear is once per mask, not once per mapping: a mask can
+        // carry more than one mapping, and reWASD uses that. The reference config's
+        // ADS layer has two mappings on RMB — "hold -> LT" and, on release, "jump
+        // to 0" — so clearing per mapping threw the LT away and broke aiming.
+        foreach (var maskId in overridden)
+        {
+            if (profile.MaskById(maskId) is not { } mask || mask.Set.Count != 1)
+                continue;
+
+            var source = mask.Set[0];
+            if (source.DeviceId == MouseDeviceId)
+                layer.MouseButtons.Remove(source.ButtonId);
+            else
+                layer.Keys.Remove(KeyOf((ushort)(source.ButtonId & 0x7F), (source.ButtonId & 0x80) != 0));
         }
 
         foreach (var mapping in profile.Mappings)
         {
             if (mapping.ShiftId == shift.Id)
-                AddMapping(profile, mapping, layer, overwrite: true);
+                AddMapping(profile, mapping, layer);
         }
     }
 
     /// <summary>Adds one mapping's bindings to a layer under the mask's physical input.</summary>
-    private void AddMapping(RewasdProfile profile, RewasdMapping mapping, ProfileLayer layer, bool overwrite)
+    private void AddMapping(RewasdProfile profile, RewasdMapping mapping, ProfileLayer layer)
     {
         // No mask = a hardware "unmap" rule. We never need those: swallowing is
         // decided per input per layer at run time instead of baked into rules.
@@ -169,9 +186,6 @@ public sealed class ProfileRuntime
         int key = source.DeviceId == MouseDeviceId
             ? source.ButtonId
             : KeyOf((ushort)(source.ButtonId & 0x7F), (source.ButtonId & 0x80) != 0);
-
-        if (overwrite && targets.TryGetValue(key, out var existing))
-            existing.Clear();
 
         if (!targets.TryGetValue(key, out var list))
             targets[key] = list = new List<PadBinding>(2);

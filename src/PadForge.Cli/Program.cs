@@ -1027,7 +1027,13 @@ static int RunMeasure(string[] args)
                 xOnly = true;
                 break;
             default:
-                Console.WriteLine("(ignoring unknown argument '" + args[i] + "')");
+                // "measure --watch 25" — a bare number after --watch is the watch
+                // duration. The main loop used to call it an unknown argument and
+                // print noise, even though RunMeasureWatch read it fine.
+                if (watch && double.TryParse(args[i], out var watchSec) && watchSec > 0)
+                    seconds = watchSec;
+                else
+                    Console.WriteLine("(ignoring unknown argument '" + args[i] + "')");
                 break;
         }
     }

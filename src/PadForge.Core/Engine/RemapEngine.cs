@@ -29,7 +29,7 @@ public sealed class RemapEngine : IDisposable
     private readonly ProfileRuntime _profile;
     private readonly IVirtualPad _pad;
     private readonly InterceptionInput _input;
-    private readonly Dictionary<int, MouseStickConverter> _sticks = new();
+    private readonly Dictionary<int, IMouseStickModel> _sticks = new();
 
     private readonly Dictionary<int, bool> _keyDown = new();
     private readonly Dictionary<int, bool> _mouseDown = new();
@@ -89,9 +89,30 @@ public sealed class RemapEngine : IDisposable
     /// <summary>When false the real mouse keeps working and does not feed the stick.</summary>
     public bool HideMouse { get; set; } = true;
 
-    /// <summary>Smallest and largest sensitivity trim a UI may set.</summary>
+    /// <summary>
+    /// When true the physical keyboard is hidden whole while remapping, except for
+    /// <see cref="EscapeKey"/>. The config only hides the keys it maps, so an
+    /// unmapped key (reload, map, ...) would otherwise reach the game and can read
+    /// as keyboard-and-mouse input — which is what drops Warzone's aim assist.
+    /// Requires <see cref="EscapeKey"/> to be set; without one it stays off, because
+    /// hiding the keyboard with no way back would lock the user out.
+    /// </summary>
+    public bool HideKeyboard { get; set; }
+
+    /// <summary>
+    /// Scan code that always reaches Windows even when <see cref="HideKeyboard"/> is
+    /// set — in the app it is the stop hotkey. -1 means "no escape key", which also
+    /// disables keyboard hiding.
+    /// </summary>
+    public int EscapeKey { get; set; } = -1;
+
+    /// <summary>
+    /// Smallest and largest sensitivity trim a UI may set. These must stay in step
+    /// with the UI's own limits (SensitivityOverrides.Min/Max): a smaller cap here
+    /// silently clamps what the UI happily displays.
+    /// </summary>
     public const float MinTrim = 0.10f;
-    public const float MaxTrim = 10.00f;
+    public const float MaxTrim = 20.00f;
 
     /// <summary>
     /// Per-layer sensitivity multiplier for the mouse-to-stick gain. 1.0 uses the
@@ -291,17 +312,24 @@ public sealed class RemapEngine : IDisposable
         bool swallow;
         if (ev.IsMouse)
         {
-            swallow = ev.Kind switch
-            {
-                InputKind.MouseMove => HideMouse,
-                InputKind.MouseButtonDown or InputKind.MouseButtonUp
-                    => layer.MouseButtons.ContainsKey(MouseButtonId(ev)),
-                _ => false, // wheel and anything else pass through
-            };
+            // The whole physical mouse is hidden, not just the buttons the config
+            // maps. A wheel tick or an unmapped button (middle-click) reaching the
+            // game is enough for Warzone to flip "Aiming Input Device" back to Mouse
+            // and drop aim assist — even though the input mode still reads as
+            // Controller. This is reWASD's "enhanced mouse mute" (its settings file
+            // has EnhancedMouseMute: 1). Hiding just the mapped buttons was the gap.
+            swallow = HideMouse || layer.MouseButtons.ContainsKey(MouseButtonId(ev));
         }
         else
         {
-            swallow = layer.Keys.ContainsKey(ProfileRuntime.KeyOf(ev.Code, ev.Extended));
+            int key = ProfileRuntime.KeyOf(ev.Code, ev.Extended);
+
+            // The escape key (the stop hotkey) always passes, so a hidden keyboard
+            // can never lock the user out; with no escape key configured, fall back
+            // to hiding only what the layer maps.
+            swallow = HideKeyboard && EscapeKey >= 0 && key != EscapeKey
+                ? true
+                : layer.Keys.ContainsKey(key);
         }
 
         if (swallow)
@@ -593,15 +621,15 @@ public sealed class RemapEngine : IDisposable
             axes);
     }
 
-    private MouseStickConverter Stick()
+    private IMouseStickModel Stick()
     {
-        if (_sticks.TryGetValue(_layer, out var converter))
-            return converter;
+        if (_sticks.TryGetValue(_layer, out var model))
+            return model;
 
         var settings = _profile.Layer(_layer).Stick ?? _profile.Layer(ProfileRuntime.BaseLayer).Stick;
-        converter = new MouseStickConverter(settings ?? new Rewasd.MouseStickSettings());
-        _sticks[_layer] = converter;
-        return converter;
+        model = MouseStickModels.Create(settings ?? new Rewasd.MouseStickSettings());
+        _sticks[_layer] = model;
+        return model;
     }
 
     private static bool IsDown(Dictionary<int, bool> map, int key)

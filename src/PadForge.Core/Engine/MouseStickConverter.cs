@@ -3,28 +3,41 @@ using PadForge.Core.Rewasd;
 namespace PadForge.Core.Engine;
 
 /// <summary>
-/// Turns raw mouse movement into right-stick deflection using <b>only</b> the
-/// numbers stored in the reWASD config (<c>devices.hardware[].…stick</c>):
-/// scaleFactorX/Y, smoothing, noiseFilter and the response curve.
+/// PadForge's model of reWASD's mouse-to-right-stick transfer, built out of the
+/// config's own numbers (<c>devices.hardware[].…stick</c>): scaleFactorX/Y,
+/// smoothing, noiseFilter and the response curve. reWASD does not publish the
+/// transfer function, so this is an approximation — the exact maths is the static
+/// RE's job (status.md §23n/§26d), and swapping it in is the whole point of
+/// <see cref="IMouseStickModel"/>.
 ///
-/// reWASD does not publish its exact transfer function, so this is a documented
-/// model built out of the config's own values (no hand-tuned constants):
-///
+/// How the approximation works:
 /// <list type="number">
-///   <item>accumulate the mouse counts seen since the last tick (dropping anything
-///         at or below <c>noiseFilter</c>);</item>
-///   <item>let that accumulator decay over time — that is what <c>smoothing</c>
-///         buys: the stick coasts instead of snapping back the instant the mouse stops;</item>
-///   <item>scale by <c>scaleFactor/100</c> (X=400 -&gt; x4, Y=700 -&gt; x7, exactly as
-///         the config states);</item>
-///   <item>run the result through the config's own response curve.</item>
+///   <item>mouse counts accumulate into a leaky integrator, so its value tracks the
+///         mouse <b>velocity</b> (counts per millisecond) and falls back towards
+///         zero when the mouse stops — that is what keeps the view from drifting on
+///         forever after a flick;</item>
+///   <item><c>smoothing</c> sets only the filter's time constant (how long the
+///         integrator takes to follow the mouse). The steady response is normalised
+///         out, so the smoothing slider does <b>not</b> secretly change
+///         sensitivity the way the first cut did;</item>
+///   <item><c>noiseFilter</c> is a jitter gate that only bites while the mouse is at
+///         rest, so stationary wobble is ignored but a 1-count micro-aim while
+///         moving is never dropped (the first cut dropped those and read as
+///         stutter);</item>
+///   <item>the velocity is scaled by <c>scaleFactor/100</c> (X=400 -&gt; x4) and run
+///         through the config's own response curve.</item>
 /// </list>
-///
-/// The curve's x axis is measured in the same counts the config's points use
-/// (out of 32768), so the numbers in the file mean what they say.
 /// </summary>
-public sealed class MouseStickConverter
+public sealed class MouseStickConverter : IMouseStickModel
 {
+    /// <summary>
+    /// Counts-per-millisecond of smoothed mouse velocity that would fill the
+    /// response curve's x-axis (0..32768), before the config's scale factors. Chosen
+    /// so the config's own numbers keep the calibration this model has always had.
+    /// The exact constant is precisely what the RE will replace.
+    /// </summary>
+    private const double TravelPerCountPerMs = 53.7;
+
     private readonly MouseStickSettings _settings;
     private readonly ResponseCurve _curveX;
     private readonly ResponseCurve _curveY;
@@ -43,18 +56,16 @@ public sealed class MouseStickConverter
 
     public bool InvertY { get; set; }
 
-    /// <summary>
-    /// A multiplier on the config's own scale factors, set from the UI while the
-    /// engine runs. 1.0 is exactly the config. It multiplies the gain before the
-    /// response curve, so it behaves like editing scaleFactorX/Y in reWASD rather
-    /// than squashing the curve's shape.
-    /// </summary>
     public double Trim { get; set; } = 1.0;
 
     public void Add(int dx, int dy)
     {
         int noise = _settings.NoiseFilter;
-        if (Math.Abs(dx) <= noise && Math.Abs(dy) <= noise)
+
+        // A stationary-jitter gate, not a movement dead-band: a sub-threshold event
+        // is only swallowed while the integrator is already at rest. Dropping every
+        // such event unconditionally (the first cut) ate slow micro-aim.
+        if (noise > 0 && Math.Abs(dx) <= noise && Math.Abs(dy) <= noise && IsAtRest())
             return;
 
         _accumX += dx;
@@ -73,13 +84,19 @@ public sealed class MouseStickConverter
         if (dtMs <= 0)
             dtMs = 1;
 
-        double decay = Math.Pow(DecayPerMs(_settings.Smoothing), dtMs);
-        _accumX *= decay;
-        _accumY *= decay;
+        double decay = DecayPerMs(_settings.Smoothing);
+        _accumX *= Math.Pow(decay, dtMs);
+        _accumY *= Math.Pow(decay, dtMs);
 
-        double gain = Trim;
-        double x = ToAxis(_accumX * Gain(_settings.ScaleFactorX * gain), _curveX);
-        double y = ToAxis(_accumY * Gain(_settings.ScaleFactorY * gain), _curveY);
+        // Normalise the leaky integrator back to counts-per-millisecond, so smoothing
+        // is only a filter on the transient and never a hidden gain. The integrator's
+        // fixed point for a constant velocity x is x*d/(1-d), so that is what divides.
+        double steady = decay / (1.0 - decay);
+        double vx = _accumX / steady;
+        double vy = _accumY / steady;
+
+        double x = ToAxis(vx * Gain(_settings.ScaleFactorX) * Trim, _curveX);
+        double y = ToAxis(vy * Gain(_settings.ScaleFactorY) * Trim, _curveY);
 
         // Windows mouse Y grows downwards; the stick's Y grows upwards.
         short stickY = (short)-y;
@@ -89,16 +106,22 @@ public sealed class MouseStickConverter
         return ((short)x, stickY);
     }
 
-    private static double Gain(double scaleFactor) => scaleFactor / 100.0;
+    private bool IsAtRest()
+        => Math.Abs(_accumX) < _settings.NoiseFilter + 0.5 &&
+           Math.Abs(_accumY) < _settings.NoiseFilter + 0.5;
+
+    private static double Gain(double scaleFactor) => scaleFactor / 100.0 * TravelPerCountPerMs;
 
     /// <summary>
-    /// How fast the accumulator bleeds off, derived from the config's
-    /// <c>smoothing</c> (0 = crisp, 10 = silky). A half-life between 4 ms and 60 ms
-    /// spans the range reWASD's slider covers; the config's default 6 lands at ~38 ms.
+    /// How fast the leaky integrator follows the mouse, derived from the config's
+    /// <c>smoothing</c> (0 = crisp, 10 = smooth). The first cut used
+    /// <c>4 + s*5.6</c> ms (s=6 -&gt; ~38 ms), which coasted long enough to read as
+    /// "aiming on glass"; the config only says the slider is at 6, not what it does,
+    /// so this is a deliberately crisper approximation pending the RE.
     /// </summary>
     private static double DecayPerMs(int smoothing)
     {
-        double halfLifeMs = 4.0 + Math.Clamp(smoothing, 0, 10) * 5.6;
+        double halfLifeMs = 1.2 + Math.Clamp(smoothing, 0, 10) * 2.0;   // 1.2 .. 21.2 ms
         return Math.Pow(0.5, 1.0 / halfLifeMs);
     }
 

@@ -3,10 +3,13 @@ using PadForge.Core.Identify;
 using PadForge.Core.Input;
 using PadForge.Core.Output;
 using PadForge.Core.Rewasd;
+using System.Text.Json;
 
 // PadForge CLI.
 //   (no args)                run the output smoke test (virtual pad)
 //   import <file.rewasd>     parse and summarise a reWASD config
+//   audit <file.rewasd>      what the config asks for vs what PadForge honours
+//   sim <file.rewasd>         feed a fixed mouse velocity through the stick model
 //   devices                  list the keyboards/mice the Interception driver exposes
 //   capture [sec] [--hide]   print raw input for a few seconds (--hide swallows it)
 //   run <file.rewasd>        RUN a profile: driver input in, virtual pad out
@@ -16,6 +19,9 @@ if (args.Length > 0 && (args[0] == "import" || args[0] == "inspect"))
 
 if (args.Length > 0 && args[0] == "audit")
     return RunAudit(args);
+
+if (args.Length > 0 && args[0] == "sim")
+    return RunSim(args);
 
 if (args.Length > 0 && args[0] == "devices")
     return RunDevices();
@@ -42,6 +48,9 @@ if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
     Console.WriteLine("  (no args)             run the virtual-pad output smoke test");
     Console.WriteLine("  import <file.rewasd>  parse and summarise a reWASD profile");
     Console.WriteLine("  audit <file.rewasd>   show what the config asks for and what PadForge honours");
+    Console.WriteLine("  sim <file.rewasd> [--trim X] [--step counts] [--hz ms]");
+    Console.WriteLine("                        feed a fixed mouse velocity through each layer's");
+    Console.WriteLine("                        mouse-to-stick model and print where it settles");
     Console.WriteLine("  devices               list keyboards/mice seen by the Interception driver");
     Console.WriteLine("  capture [sec] [--hide]  print raw input for N seconds; --hide swallows it");
         Console.WriteLine("  run <file.rewasd> [sec] [--no-hide-mouse] [--dry-run] [--trace <file>]");
@@ -132,6 +141,107 @@ static int RunImport(string[] args)
     }
 
     return 0;
+}
+
+// sim <file.rewasd> [--trim X] [--step counts] [--hz ms]
+// Feeds a fixed mouse velocity through every layer's mouse-to-stick model and prints
+// where it settles. The quickest way to see the config's numbers, the per-layer
+// sensitivity trim, and the response shape actually at work.
+static int RunSim(string[] args)
+{
+    if (args.Length < 2 || args[1].StartsWith("--"))
+    {
+        Console.WriteLine("usage: sim <file.rewasd> [--trim X] [--step counts] [--hz ms]");
+        return 2;
+    }
+
+    string path = args[1];
+    double? trimOverride = null;
+    int step = 40;
+    double hz = 1.0;
+
+    for (int i = 2; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--trim" when i + 1 < args.Length: trimOverride = double.Parse(args[++i]); break;
+            case "--step" when i + 1 < args.Length: step = int.Parse(args[++i]); break;
+            case "--hz" when i + 1 < args.Length: hz = Math.Max(0.1, double.Parse(args[++i])); break;
+        }
+    }
+
+    var profile = RewasdProfileLoader.Load(path);
+    var runtime = ProfileRuntime.Build(profile, path);
+    var overrides = LoadOverrides(path);
+
+    Console.WriteLine($"{step} counts every {hz:0.#} ms  ({step / hz:0.#} counts/ms)  ->  right stick");
+    Console.WriteLine();
+
+    foreach (var layer in runtime.Layers.Values.OrderBy(l => l.Id))
+    {
+        if (layer.Stick is not { } settings)
+            continue;
+
+        double trim = 1.0;
+        if (overrides is not null)
+        {
+            if (overrides.TryGetValue(layer.Id, out var saved)) trim = saved;
+            else if (overrides.TryGetValue(-1, out var all)) trim = all;
+        }
+        if (trimOverride is { } wanted) trim = wanted;
+
+        var model = MouseStickModels.Create(settings);
+        model.Trim = trim;
+
+        short rx = 0, ry = 0;
+        for (int tick = 0; tick < 80; tick++)
+        {
+            model.Add(step, 0);
+            (rx, ry) = model.Step(hz);
+        }
+
+        string label = layer.Id == ProfileRuntime.BaseLayer ? "base" : runtime.ShiftDescription(layer.Id);
+        Console.WriteLine(
+            $"  layer {layer.Id} {label,-5}  scaleX={settings.ScaleFactorX,5} scaleY={settings.ScaleFactorY,5} " +
+            $"smoothing={settings.Smoothing} noise={settings.NoiseFilter}  trim={trim,6:0.00}x  ->  " +
+            $"R.x={rx,6}" + (layer.IsPassthrough ? "   (passes through)" : ""));
+    }
+
+    Console.WriteLine();
+    Console.WriteLine("R.x is the settled right-stick-X for that velocity, through the config's response curve.");
+    return 0;
+}
+
+// The per-profile, per-layer trims the GUI saved (%LOCALAPPDATA%\PadForge\overrides.json),
+// so `sim` reports exactly what the running engine would use.
+static Dictionary<int, double>? LoadOverrides(string profilePath)
+{
+    try
+    {
+        string file = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "PadForge", "overrides.json");
+        if (!File.Exists(file))
+            return null;
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(file));
+        foreach (var profile in doc.RootElement.EnumerateObject())
+        {
+            if (!string.Equals(profile.Name, profilePath, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var map = new Dictionary<int, double>();
+            foreach (var entry in profile.Value.EnumerateObject())
+                if (int.TryParse(entry.Name, out int id))
+                    map[id] = entry.Value.GetDouble();
+            return map;
+        }
+    }
+    catch
+    {
+        // A missing or unreadable override file just means "no trim".
+    }
+    return null;
 }
 
 // Reports, mapping by mapping, whether PadForge honours what the config asks for.

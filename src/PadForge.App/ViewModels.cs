@@ -223,6 +223,33 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>Raised when the user flips the option, so it can be saved and applied live.</summary>
     public event Action<bool>? HideMouseChanged;
 
+    /// <summary>
+    /// Whether the physical keyboard is hidden from Windows and the game while
+    /// remapping. Only the stop hotkey stays live. This closes the same leak the
+    /// mouse switch closes: the config only hides the keys it maps, so an unmapped
+    /// key reaching the game reads as keyboard-and-mouse and drops aim assist.
+    /// </summary>
+    private bool _hideKeyboard = true;
+    public bool HideKeyboard
+    {
+        get => _hideKeyboard;
+        set
+        {
+            if (_hideKeyboard == value) return;
+            _hideKeyboard = value;
+            Raise();
+            Raise(nameof(HideKeyboardDetail));
+            HideKeyboardChanged?.Invoke(value);
+        }
+    }
+
+    public string HideKeyboardDetail => _hideKeyboard
+        ? "only the stop hotkey still reaches Windows"
+        : "unmapped keys keep reaching the game";
+
+    /// <summary>Raised when the user flips the option, so it can be saved and applied live.</summary>
+    public event Action<bool>? HideKeyboardChanged;
+
     /// <summary>How to turn remapping off and on again, read from the profile itself.</summary>
     private string _toggleHint = "";
     public string ToggleHint

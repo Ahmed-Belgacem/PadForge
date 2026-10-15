@@ -58,6 +58,7 @@ public partial class MainWindow : Window
     private int _hotkeyId;
     private bool _hotkeyRegistered;
     private string _hotkeyName = "";
+    private int _hotkeyScan = -1;
 
     private StreamWriter? _trace;
 
@@ -70,6 +71,9 @@ public partial class MainWindow : Window
         // loading settings does not immediately write them back out.
         _vm.HideMouse = _settings.HideMouse;
         _vm.HideMouseChanged += OnHideMouseChanged;
+
+        _vm.HideKeyboard = _settings.HideKeyboard;
+        _vm.HideKeyboardChanged += OnHideKeyboardChanged;
 
         _timer = new DispatcherTimer(DispatcherPriority.Render)
         {
@@ -105,6 +109,16 @@ public partial class MainWindow : Window
 
         if (_engine is not null)
             _engine.HideMouse = value;
+    }
+
+    /// <summary>Keeps the hide-keyboard option: remembered, and applied live if running.</summary>
+    private void OnHideKeyboardChanged(bool value)
+    {
+        _settings.HideKeyboard = value;
+        _settings.Save();
+
+        if (_engine is not null)
+            _engine.HideKeyboard = value;
     }
 
     private void OnTick(object? sender, EventArgs e)
@@ -243,6 +257,8 @@ public partial class MainWindow : Window
         _cts = new CancellationTokenSource();
 
         engine.HideMouse = _vm.HideMouse;
+        engine.HideKeyboard = _vm.HideKeyboard;
+        engine.EscapeKey = _hotkeyScan;
         ApplyTrims(engine);
 
         if (_vm.TraceEnabled)
@@ -260,8 +276,10 @@ public partial class MainWindow : Window
         engine.Started += () => Dispatcher.BeginInvoke(() =>
         {
             string toggle = string.IsNullOrEmpty(_vm.ToggleHint) ? "" : "  " + _vm.ToggleHint;
-            _vm.StatusText = "Capturing. Every key and mouse move this layer maps is held by PadForge " +
-                             "and never reaches Windows or the game. Everything else passes through." + toggle;
+            _vm.StatusText = "Capturing. The physical mouse" +
+                             (_vm.HideKeyboard ? " and keyboard" : "") +
+                             " are held by PadForge, so the game sees only the pad. " +
+                             "Everything is back while the profile's off layer is engaged." + toggle;
         });
 
         _vm.IsRunning = true;
@@ -411,6 +429,7 @@ public partial class MainWindow : Window
 
         _hotkeyRegistered = true;
         _hotkeyName = key.Value.Name;
+        _hotkeyScan = key.Value.Scan;
         _vm.HintText = _hotkeyName + "  ·  start / stop";
     }
 
@@ -421,11 +440,12 @@ public partial class MainWindow : Window
 
         _hotkeyRegistered = false;
         _hotkeyName = "";
+        _hotkeyScan = -1;
         _vm.HintText = "";
     }
 
     /// <summary>First candidate key that no layer of the profile maps.</summary>
-    private static (uint Vk, string Name)? ChooseFreeKey(ProfileRuntime runtime)
+    private static (uint Vk, ushort Scan, string Name)? ChooseFreeKey(ProfileRuntime runtime)
     {
         foreach (var (vk, scan, name) in StopKeyCandidates)
         {
@@ -440,7 +460,7 @@ public partial class MainWindow : Window
             }
 
             if (!used)
-                return (vk, name);
+                return (vk, scan, name);
         }
 
         return null;

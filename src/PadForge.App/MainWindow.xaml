@@ -219,6 +219,13 @@
                            TextWrapping="Wrap"
                            Text="{Binding HideMouseDetail}"/>
 
+                <CheckBox Style="{StaticResource Toggle}" Margin="0,12,0,0"
+                          Content="Hide the keyboard from the game"
+                          IsChecked="{Binding HideKeyboard}"/>
+                <TextBlock Style="{StaticResource Field}" Margin="0,4,0,0"
+                           TextWrapping="Wrap"
+                           Text="{Binding HideKeyboardDetail}"/>
+
                 <TextBlock Style="{StaticResource Field}" Text="Layers" Margin="0,26,0,8"/>
 
                 <ItemsControl ItemsSource="{Binding Layers}"

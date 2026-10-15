@@ -22,4 +22,18 @@
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
 
+  <!--
+    The Interception filter is a native x64 DLL. It is vendored in this repo at
+    native\x64\interception.dll (see native\README.md) so that no project ever
+    depends on a path on one particular machine - it used to hard-code
+    C:\Users\FSOS\Pictures\AHK-ViGEm-Bus\Lib\interception.dll, which meant a
+    fresh checkout could not build a self-contained app.
+
+    Projects that ship next to the native DLL (the GUI and the CLI) copy it from
+    here via this shared property.
+  -->
+  <PropertyGroup>
+    <InterceptionNativeX64>$(MSBuildThisFileDirectory)native\x64\interception.dll</InterceptionNativeX64>
+  </PropertyGroup>
+
 </Project>

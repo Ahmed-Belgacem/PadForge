@@ -10,6 +10,15 @@ replaces reWASD for its author's own use.
 > The working AutoHotkey version this replaces (`pad_fixed 21.ahk`) is kept
 > alongside as a fallback. See `../status.md`.
 
+## Scope
+
+PadForge is a general **keyboard/mouse → controller remapper**. It is *not* an
+anti-cheat evasion tool: it does not — and will not — try to make its virtual pad
+pass as genuine hardware to a game's anti-cheat, or to obtain controller aim assist
+in a game that reserves it for controllers. See `../status.md` §39 for the full
+account of why that line is where it is. Games that simply accept a standard virtual
+pad (the large majority) are the target.
+
 ## How it is meant to work (the shape of it)
 
 ```
@@ -24,14 +33,21 @@ replaces reWASD for its author's own use.
    └───────────────┘
 ```
 
-These are the **same building blocks reWASD itself uses** — reWASD is a
-.NET/WPF application plus a Windows service plus ViGEmBus plus a filter driver:
+These are the **same class of building blocks reWASD uses** — reWASD is a
+.NET/WPF application plus a Windows service plus a filter driver, and (for its
+strongest "looks like real hardware" mode) a GIMX-class USB adapter:
 
 | Concern | reWASD uses | PadForge uses |
 |---|---|---|
-| Virtual gamepad | ViGEmBus class | **ViGEmBus** + `Nefarius.ViGEm.Client` |
+| Virtual gamepad | its own signed kernel driver (`wjl19drv`); optionally a GIMX-style USB adapter that streams raw USB descriptors | **ViGEmBus** + `Nefarius.ViGEm.Client` |
 | Input capture / hiding | its own filter driver | **Interception** (`keyboard.sys` / `mouse.sys`) |
-| App platform | .NET + WPF (Prism) | **.NET 9**, WPF planned |
+| App platform | .NET + WPF (Prism) | **.NET 9**, WPF |
+
+The virtual-gamepad row is the one that matters, and it is a real difference rather
+than a detail: ViGEmBus is a root-enumerated software bus that Windows names
+`Virtual Gamepad Emulation Bus`, so anything inspecting devices can tell that it is
+not physical hardware. See `../status.md` §39 for what that implies, and why this
+project does not try to hide it.
 
 ## Layout
 
@@ -238,22 +254,33 @@ focus the game window.
 
 ## Build & run
 
-The .NET SDK is installed user-local at `C:\Users\FSOS\.dotnet` (no admin needed).
+The easiest path is the build script, which builds both projects and then *proves*
+the result is 64-bit (a 32-bit build dies on the first P/Invoke into
+`interception.dll` with `0x8007000B`, and dies quietly):
 
 ```powershell
-# build everything
-C:\Users\FSOS\.dotnet\dotnet.exe build .\PadForge.sln -c Release
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
+```
+
+It locates a .NET SDK itself rather than assuming an install path. To build by hand:
+
+```powershell
+# build everything (any SDK that can target net9.0 works)
+dotnet build .\PadForge.sln -c Release
 
 # run the output smoke test (creates a virtual pad for ~12 seconds)
-C:\Users\FSOS\.dotnet\dotnet.exe run --project .\src\PadForge.Cli -c Release
+dotnet run --project .\src\PadForge.Cli -c Release
 ```
 
 Open **joy.cpl** (Win+R → `joy.cpl`) or any gamepad tester while it runs.
 
 The build produces three things: `PadForge.Core` (the engine), `PadForge.Cli`
 (the console harness) and `PadForge.exe` (the GUI). The native Interception DLL is
-copied next to the app on build, so the GUI is self-contained; override its source
-with `-p:InterceptionSource=<path>`, or set `PADFORGE_INTERCEPTION_DLL` at run time.
+**vendored** in this repo at `native\x64\interception.dll` (see `native/README.md`)
+and is copied next to both the GUI and the CLI, so no build depends on a path on one
+particular machine; override the source with `-p:InterceptionSource=<path>`, or set
+`PADFORGE_INTERCEPTION_DLL` at run time. Only the *client* DLL is vendored — the
+kernel driver is still a per-machine install (`install-interception.exe`).
 
 ## Roadmap
 

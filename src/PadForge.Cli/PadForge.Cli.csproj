@@ -12,4 +12,20 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <!--
+    The CLI loads the same native Interception filter as the GUI, so it ships the
+    vendored x64 DLL next to itself too (InterceptionNativeX64 comes from the
+    repo-root Directory.Build.props). Override with -p:InterceptionSource=...
+  -->
+  <PropertyGroup>
+    <InterceptionSource Condition="'$(InterceptionSource)' == ''">$(InterceptionNativeX64)</InterceptionSource>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(InterceptionSource)')">
+    <None Include="$(InterceptionSource)">
+      <Link>interception.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>

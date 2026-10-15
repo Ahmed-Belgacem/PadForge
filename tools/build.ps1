@@ -44,13 +44,36 @@ if (-not $Root) {
 }
 $Root = (Resolve-Path -LiteralPath $Root).Path
 
-# The x64 .NET install on this machine carries runtimes but no SDK, so the build
-# host is the 32-bit one. That is fine: only the *output* architecture matters,
-# and Directory.Build.props pins that.
-$dotnet = 'C:\Program Files (x86)\dotnet\dotnet.exe'
-$dotnetOk = Test-Path -LiteralPath $dotnet
-
+# We need a .NET SDK, so do not hard-code one machine's install: find the first
+# candidate that actually reports an SDK. (On this machine the x64 install on
+# PATH carries runtimes but NO SDK, so a naive `dotnet` call fails with "No .NET
+# SDKs were found". The user-local SDK and the x86 machine SDK both work; only
+# the *output* architecture matters, and Directory.Build.props pins that to x64.)
 $env:DOTNET_ROLL_FORWARD = 'LatestMajor'
+
+function Resolve-Dotnet {
+    $candidates = @()
+    $onPath = Get-Command dotnet -ErrorAction SilentlyContinue
+    if ($onPath) { $candidates += $onPath.Source }
+    $candidates += @(
+        (Join-Path $env:USERPROFILE '.dotnet\dotnet.exe'),
+        (Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'dotnet\dotnet.exe')
+    )
+
+    foreach ($candidate in $candidates) {
+        if (-not $candidate -or -not (Test-Path -LiteralPath $candidate)) { continue }
+        # Note: with no SDK installed, `dotnet --list-sdks` prints nothing but
+        # still exits 0, so checking the exit code alone is not enough - the
+        # output has to be non-empty too.
+        $sdks = & $candidate --list-sdks 2>$null
+        if ($LASTEXITCODE -eq 0 -and $sdks) { return $candidate }
+    }
+    return $null
+}
+
+$dotnet = Resolve-Dotnet
+$dotnetOk = [bool] $dotnet
 
 # --- expect x64 in these -----------------------------------------------------
 # PE machine values, from the COFF header.
@@ -88,7 +111,7 @@ function Format-Machine {
 function Invoke-Build {
     param([string] $Project, [string[]] $ExtraArgs)
 
-    if (-not $dotnetOk) { throw "dotnet not found at $dotnet" }
+    if (-not $dotnetOk) { throw "no .NET SDK found (looked on PATH, %USERPROFILE%\.dotnet, %ProgramFiles%\dotnet, %ProgramFiles(x86)%\dotnet)" }
     if (-not (Test-Path -LiteralPath $Project)) { throw "project not found: $Project" }
 
     $label = Split-Path -Leaf (Split-Path -Parent $Project)
@@ -101,6 +124,8 @@ function Invoke-Build {
 }
 
 if (-not $VerifyOnly) {
+    Write-Host ""
+    Write-Host "using dotnet: $dotnet" -ForegroundColor DarkGray
     if ($What -in 'all', 'app') {
         # The GUI pins RuntimeIdentifier=win-x64 itself; kept here so one command
         # reproduces the exact publish the user runs.

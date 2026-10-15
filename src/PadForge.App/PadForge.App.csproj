@@ -19,12 +19,13 @@
   </ItemGroup>
 
   <!--
-    The Interception filter is a native DLL. Copy the local build of it next to
-    the app when it is there, so the app is self-contained. Override the path
-    with -p:InterceptionSource=... or set PADFORGE_INTERCEPTION_DLL at run time.
+    The Interception filter is a native DLL. Copy the vendored x64 build next to
+    the app so it is self-contained. Override the path with
+    -p:InterceptionSource=... or set PADFORGE_INTERCEPTION_DLL at run time.
+    InterceptionNativeX64 is defined in the repo-root Directory.Build.props.
   -->
   <PropertyGroup>
-    <InterceptionSource Condition="'$(InterceptionSource)' == ''">C:\Users\FSOS\Pictures\AHK-ViGEm-Bus\Lib\interception.dll</InterceptionSource>
+    <InterceptionSource Condition="'$(InterceptionSource)' == ''">$(InterceptionNativeX64)</InterceptionSource>
   </PropertyGroup>
 
   <ItemGroup Condition="Exists('$(InterceptionSource)')">

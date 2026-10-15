@@ -89,13 +89,39 @@ public static class InterceptionApi
 
         yield return Path.Combine(AppContext.BaseDirectory, "interception.dll");
         yield return Path.Combine(AppContext.BaseDirectory, "native", "interception.dll");
-        yield return @"C:\Users\FSOS\Pictures\AHK-ViGEm-Bus\Lib\interception.dll";
+        yield return Path.Combine(AppContext.BaseDirectory, "native", "x64", "interception.dll");
+
+        // Dev-tree fallback: walk up from the output folder to the repo root,
+        // where the vendored DLL lives at native\x64\interception.dll. This is
+        // what lets a bare `dotnet run` work without -p:InterceptionSource, and
+        // it replaces a hard-coded absolute path that only existed on one PC.
+        foreach (var probe in RepoRelativeProbes())
+            yield return probe;
+
         yield return "interception.dll";
     }
 
-    /// <summary>Path of the first candidate that exists (may be a bare name to last resort).</summary>
+    /// <summary>
+    /// Candidate paths for the vendored native DLL, found by walking up from the
+    /// running assembly's folder to the repository root.
+    /// </summary>
+    private static IEnumerable<string> RepoRelativeProbes()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var depth = 0; depth < 8 && dir is not null; depth++, dir = dir.Parent)
+            yield return Path.Combine(dir.FullName, "native", "x64", "interception.dll");
+    }
+
+    /// <summary>
+    /// First candidate path that actually exists on disk, falling back to the
+    /// last-resort bare name. (Previously this returned the first *listed*
+    /// candidate whether or not it existed, which contradicted the name.)
+    /// </summary>
     public static string ResolveDllPath(string? explicitPath = null)
-        => CandidatePaths(explicitPath).First();
+    {
+        var candidates = CandidatePaths(explicitPath).ToList();
+        return candidates.FirstOrDefault(File.Exists) ?? candidates[^1];
+    }
 
     public static void EnsureLoaded(string? explicitPath = null)
     {
@@ -133,7 +159,7 @@ public static class InterceptionApi
 
         throw new InvalidOperationException(
             "Could not load interception.dll (searched next to the app, PADFORGE_INTERCEPTION_DLL, " +
-            "and the AutoHotkey Lib folder). Is the Interception driver installed? " + last?.Message, last);
+            "and the repo's native\\x64 folder). Is the Interception driver installed? " + last?.Message, last);
     }
 
     public static IntPtr CreateContext()

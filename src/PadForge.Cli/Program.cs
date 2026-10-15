@@ -1049,6 +1049,13 @@ static int RunMeasure(string[] args)
     if (passive)
         return RunPassiveMeasure(outPath, slot, seconds, hid);
 
+    // Watch mode only reads XInput back; it injects nothing. So it must not open the
+    // Interception driver: while a remapper is running, that driver is the very thing
+    // hiding the mouse, and adding a second context to it is at best noise and at
+    // worst another filter in the chain. --watch therefore needs no driver and no admin.
+    if (watch)
+        return RunMeasureWatch(args);
+
     InterceptionInjector injector;
     try
     {
@@ -1062,9 +1069,6 @@ static int RunMeasure(string[] args)
     }
 
     using var probe = new MouseStickProbe(injector);
-
-    if (watch)
-        return RunMeasureWatch(args);
 
     var options = new ProbeOptions
     {

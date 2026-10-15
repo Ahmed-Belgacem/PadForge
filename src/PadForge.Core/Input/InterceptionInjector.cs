@@ -63,13 +63,23 @@ public sealed class InterceptionInjector : IDisposable
             return;
 
         Array.Clear(_stroke);
-        // offsets: state 0, flags 2, rolling 4, x 6, y 10, information 14
+        // InterceptionMouseStroke carries no #pragma pack in interception.h, so it
+        // uses the compiler's default alignment:
+        //   state @0 (ushort), flags @2 (ushort), rolling @4 (short),
+        //   x @8 (int), y @12 (int), information @16 (uint)   -> 20 bytes.
+        // The two bytes at 6-7 are padding.
+        //
+        // Writing x/y at 6/10 (which this did) put them in that gap: the driver read
+        // the injected dx as a WHEEL event, reported x as 0 for a positive value and
+        // 0xFFFF for a negative one, and never received y at all. Measured, not
+        // guessed - injecting +-400 gave Raw Input exactly 65535 per negative stroke
+        // and nothing per positive one.
         BitConverter.TryWriteBytes(_stroke.AsSpan(0), (ushort)0);   // state: no buttons
         BitConverter.TryWriteBytes(_stroke.AsSpan(2), (ushort)0);   // flags: 0 == MOUSE_MOVE_RELATIVE
         BitConverter.TryWriteBytes(_stroke.AsSpan(4), (short)0);    // rolling (wheel) untouched
-        BitConverter.TryWriteBytes(_stroke.AsSpan(6), dx);
-        BitConverter.TryWriteBytes(_stroke.AsSpan(10), dy);
-        BitConverter.TryWriteBytes(_stroke.AsSpan(14), 0u);         // information
+        BitConverter.TryWriteBytes(_stroke.AsSpan(8), dx);          // x
+        BitConverter.TryWriteBytes(_stroke.AsSpan(12), dy);         // y
+        BitConverter.TryWriteBytes(_stroke.AsSpan(16), 0u);         // information
 
         InterceptionApi.Send(_context, MouseDevice, _strokeHandle.AddrOfPinnedObject());
     }

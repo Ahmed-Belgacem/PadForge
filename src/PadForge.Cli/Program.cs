@@ -48,6 +48,9 @@ if (args.Length > 0 && args[0] == "grab")
 if (args.Length > 0 && args[0] == "raw")
     return RunRaw(args);
 
+if (args.Length > 0 && args[0] == "wiggle")
+    return RunWiggle(args);
+
 if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
 {
     Console.WriteLine("PadForge CLI");
@@ -61,7 +64,7 @@ if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
     Console.WriteLine("  capture [sec] [--hide]  print raw input for N seconds; --hide swallows it");
         Console.WriteLine("  run <file.rewasd> [sec] [--no-hide-mouse] [--dry-run] [--trace <file>]");
     Console.WriteLine("                        run the profile: driver input -> virtual pad");
-    Console.WriteLine("  measure [--out <csv>] [--slot N] [--watch] [--x-only]");
+    Console.WriteLine("  measure [--out <csv>] [--slot N] [--watch [sec]] [--x-only]");
     Console.WriteLine("                        measure a running remapper's mouse->stick output");
     Console.WriteLine("                        (start reWASD on the profile first; PadForge off)");
     Console.WriteLine("  measure --passive [--hid] [--seconds N] [--out <csv>] [--slot N]");
@@ -74,6 +77,9 @@ if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
     Console.WriteLine("                        arrives; close reWASD first or the take fails err=5");
     Console.WriteLine("  raw [sec]             read the mouse via Raw Input - exactly what a game");
     Console.WriteLine("                        reads - and say whether it is live or dark");
+    Console.WriteLine("  wiggle [sec] [--amplitude N] [--hz N]");
+    Console.WriteLine("                        inject synthetic mouse motion at the driver level,");
+    Console.WriteLine("                        so a hide test needs nobody at the mouse");
     return 0;
 }
 
@@ -614,6 +620,74 @@ static int RunRaw(string[] args)
     return 0;
 }
 
+// Injects synthetic mouse motion at the driver level, so a hide experiment can be
+// driven automatically instead of needing a hand on the mouse.
+//
+// Two things make this a fair substitute for a real mouse:
+//   * Raw Input does not care where the counts came from, so whatever `raw` reports
+//     is the same feed a game would get; and
+//   * the stroke goes into the device stack through the Interception driver, i.e.
+//     at the same altitude as the hardware, so anything that hides the physical
+//     mouse hides this too - which is the property actually under test.
+//
+// The motion is a small oscillation, so the pointer stays put rather than racing
+// off to a screen corner.
+static int RunWiggle(string[] args)
+{
+    double seconds = 6.0;
+    int amplitude = 8;
+    int hz = 500;
+
+    for (int i = 1; i < args.Length; i++)
+    {
+        if (args[i] == "--amplitude" && i + 1 < args.Length && int.TryParse(args[++i], out var a) && a > 0)
+            amplitude = a;
+        else if (args[i] == "--hz" && i + 1 < args.Length && int.TryParse(args[++i], out var h) && h > 0)
+            hz = h;
+        else if (double.TryParse(args[i], out var s) && s > 0)
+            seconds = s;
+    }
+
+    InterceptionInjector injector;
+    try
+    {
+        injector = InterceptionInjector.Open();
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("Could not open the Interception driver.");
+        Console.WriteLine("  " + ex.GetType().Name + ": " + ex.Message);
+        return 1;
+    }
+
+    using (injector)
+    {
+        Console.WriteLine($"Injecting mouse motion for {seconds:0.#}s at ~{hz} Hz, amplitude {amplitude} counts.");
+        Console.WriteLine("(nothing is swallowed unless something else is hiding the mouse)");
+        Console.WriteLine();
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long strokes = 0;
+        int sign = 1;
+        double next = 0;
+
+        while (clock.Elapsed.TotalSeconds < seconds)
+        {
+            injector.MoveRelative(sign * amplitude, 0);
+            strokes++;
+            sign = -sign;      // +dx, -dx, +dx ... so the pointer oscillates in place
+
+            next += 1000.0 / hz;
+            double wait = next - clock.Elapsed.TotalMilliseconds;
+            if (wait > 0)
+                Thread.Sleep((int)Math.Min(wait, 50));
+        }
+
+        Console.WriteLine($"Sent {strokes} injected motion strokes ({strokes / Math.Max(seconds, 0.001):0} /s).");
+    }
+    return 0;
+}
+
 static int RunCapture(string[] args)
 {
     double seconds = 10.0;
@@ -984,7 +1058,7 @@ static int RunMeasure(string[] args)
     using var probe = new MouseStickProbe(injector);
 
     if (watch)
-        return RunMeasureWatch();
+        return RunMeasureWatch(args);
 
     var options = new ProbeOptions
     {
@@ -1073,8 +1147,17 @@ static int RunMeasure(string[] args)
     return 0;
 }
 
-static int RunMeasureWatch()
+static int RunMeasureWatch(string[] args)
 {
+    double seconds = 0;   // 0 = until Ctrl+C
+    for (int i = 1; i < args.Length; i++)
+    {
+        if (args[i] == "--seconds" && i + 1 < args.Length && double.TryParse(args[++i], out var s) && s > 0)
+            seconds = s;
+        else if (double.TryParse(args[i], out var bare) && bare > 0)
+            seconds = bare;
+    }
+
     var slots = XInputReader.ConnectedSlots();
     if (slots.Count == 0)
     {
@@ -1083,11 +1166,13 @@ static int RunMeasureWatch()
     }
 
     Console.WriteLine($"watching slots {string.Join(", ", slots)} via {XInputReader.Description}");
-    Console.WriteLine("move the mouse and press buttons; Ctrl+C stops.");
+    Console.WriteLine(seconds > 0
+        ? $"move the mouse and press buttons; stops after {seconds:0} s."
+        : "move the mouse and press buttons; Ctrl+C stops.");
     Console.WriteLine();
 
     var clock = System.Diagnostics.Stopwatch.StartNew();
-    while (true)
+    while (seconds <= 0 || clock.Elapsed.TotalSeconds < seconds)
     {
         var line = new System.Text.StringBuilder();
         line.Append($"{clock.Elapsed.TotalSeconds,7:0.0}s ");
@@ -1102,6 +1187,7 @@ static int RunMeasureWatch()
         Console.WriteLine();
         Thread.Sleep(60);
     }
+    return 0;
 }
 
 // Passive identification: no driver, nothing injected, nothing swallowed. PadForge

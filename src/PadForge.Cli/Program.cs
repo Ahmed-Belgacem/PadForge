@@ -338,6 +338,15 @@ static int RunAudit(string[] args)
 
     var runtime = ProfileRuntime.Build(p, path);
 
+    // Optional extras, exactly as the app applies them: "R=X" etc.
+    int extraIndex = Array.IndexOf(args, "--extra");
+    if (extraIndex >= 0 && extraIndex + 1 < args.Length)
+    {
+        var result = ExtraBindings.Apply(runtime, args[extraIndex + 1]);
+        Console.WriteLine($"extra keys   : {result.Applied} applied" +
+                          (result.Errors.Count > 0 ? "  (" + string.Join("; ", result.Errors) + ")" : ""));
+    }
+
     Console.WriteLine("=== PadForge audit ===");
     Console.WriteLine("what the config asks for, and what PadForge honours");
     Console.WriteLine();

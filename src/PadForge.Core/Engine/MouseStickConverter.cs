@@ -65,7 +65,9 @@ public sealed class MouseStickConverter : IMouseStickModel
         // A stationary-jitter gate, not a movement dead-band: a sub-threshold event
         // is only swallowed while the integrator is already at rest. Dropping every
         // such event unconditionally (the first cut) ate slow micro-aim.
-        if (noise > 0 && Math.Abs(dx) <= noise && Math.Abs(dy) <= noise && IsAtRest())
+        // Widen to long: Math.Abs(int) throws OverflowException on int.MinValue, and
+        // these deltas come straight from the device.
+        if (noise > 0 && Math.Abs((long)dx) <= noise && Math.Abs((long)dy) <= noise && IsAtRest())
             return;
 
         _accumX += dx;

@@ -216,7 +216,9 @@ public sealed class MouseStickProbe : IDisposable
             {
                 if (XInputReader.TryRead(slot, out var s))
                 {
-                    if (Math.Abs(s.RightX) > Math.Abs(peak))
+                    // s.RightX is a short and may legally be -32768 (full deflection),
+                    // which Math.Abs(short) cannot negate — widen it first.
+                    if (Math.Abs((int)s.RightX) > Math.Abs(peak))
                         peak = s.RightX;
                     report.Step.Add(new ProbeSample
                     {

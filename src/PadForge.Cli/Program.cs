@@ -599,8 +599,10 @@ static int RunRaw(string[] args)
         if (mx != 0 || my != 0)
         {
             updates++;
-            dx += Math.Abs(mx);
-            dy += Math.Abs(my);
+            // dx/dy are long; widen before Math.Abs so a raw value of int.MinValue
+            // (which cannot be negated) cannot throw.
+            dx += Math.Abs((long)mx);
+            dy += Math.Abs((long)my);
         }
 
         if (clock.Elapsed.TotalSeconds >= nextTick)

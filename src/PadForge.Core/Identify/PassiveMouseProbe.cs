@@ -49,8 +49,11 @@ public sealed class PassiveReport
 
     public void WriteSummary(TextWriter w)
     {
-        int moving = Samples.Count(s => Math.Abs(s.Dx) >= 1 || Math.Abs(s.Dy) >= 1);
-        int rightPushed = Samples.Count(s => Math.Abs(s.Rx) >= 800);
+        // Never call Math.Abs on a raw short/int: short.MinValue (-32768) is a legal
+        // stick reading (full deflection) and cannot be negated, so Math.Abs(short)
+        // throws OverflowException. Widen before taking the absolute value.
+        int moving = Samples.Count(s => Math.Abs((long)s.Dx) >= 1 || Math.Abs((long)s.Dy) >= 1);
+        int rightPushed = Samples.Count(s => Math.Abs((int)s.Rx) >= 800);
         double maxRx = Samples.Count == 0 ? 0 : Samples.Max(s => Math.Abs((int)s.Rx));
         double maxRy = Samples.Count == 0 ? 0 : Samples.Max(s => Math.Abs((int)s.Ry));
 
@@ -65,8 +68,8 @@ public sealed class PassiveReport
         // A first-order gain: how much right-stick the mouse produced per count.
         // Smoothing makes the instantaneous pairing lag, so this is a floor, not
         // the whole story — the CSV is where the curve really gets fit.
-        var xSlope = Slope(Samples.Where(s => Math.Abs(s.Dx) >= 1).Select(s => ((double)s.Dx, (double)s.Rx)));
-        var ySlope = Slope(Samples.Where(s => Math.Abs(s.Dy) >= 1).Select(s => ((double)s.Dy, (double)s.Ry)));
+        var xSlope = Slope(Samples.Where(s => Math.Abs((long)s.Dx) >= 1).Select(s => ((double)s.Dx, (double)s.Rx)));
+        var ySlope = Slope(Samples.Where(s => Math.Abs((long)s.Dy) >= 1).Select(s => ((double)s.Dy, (double)s.Ry)));
         w.WriteLine($"~ gain rx/dx   : {xSlope:0.0000}");
         w.WriteLine($"~ gain ry/dy   : {ySlope:0.0000}");
     }
@@ -164,8 +167,8 @@ public sealed class PassiveMouseProbe
                 {
                     sumDx += report.Samples[i].Dx;
                     sumDy += report.Samples[i].Dy;
-                    maxRx = Math.Max(maxRx, Math.Abs(report.Samples[i].Rx));
-                    maxRy = Math.Max(maxRy, Math.Abs(report.Samples[i].Ry));
+                    maxRx = Math.Max(maxRx, Math.Abs((int)report.Samples[i].Rx));
+                    maxRy = Math.Max(maxRy, Math.Abs((int)report.Samples[i].Ry));
                 }
                 log.WriteLine($"[{now,5:0.0}s] mouse dx={sumDx,7:0} dy={sumDy,7:0}   stick peak |rx|={maxRx,5} |ry|={maxRy,5}");
                 lastCount = n;

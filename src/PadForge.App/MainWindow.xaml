@@ -220,6 +220,21 @@
                            Text="{Binding HideMouseDetail}"/>
 
                 <CheckBox Style="{StaticResource Toggle}" Margin="0,10,0,0"
+                          Content="Take the mouse from the game entirely (turns aim assist on)"
+                          IsChecked="{Binding GrabMouseAtHid}"/>
+                <TextBlock Style="{StaticResource Field}" Margin="0,4,0,0"
+                           TextWrapping="Wrap"
+                           Text="{Binding GrabMouseAtHidDetail}"/>
+
+                <TextBlock Style="{StaticResource Field}" Margin="0,14,0,0"
+                           Text="Extra keys to send as pad buttons"/>
+                <TextBox Margin="0,4,0,0"
+                         Text="{Binding ExtraBindings, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Style="{StaticResource Field}" Margin="0,4,0,0"
+                           TextWrapping="Wrap"
+                           Text="One per comma, e.g. R=X. Keys the profile never maps (R) otherwise reach the game as real keyboard input; a target here hides the key and presses the pad instead."/>
+
+                <CheckBox Style="{StaticResource Toggle}" Margin="0,10,0,0"
                           Content="Hide the wheel too"
                           IsChecked="{Binding HideWheel}"/>
                 <TextBlock Style="{StaticResource Field}" Margin="0,4,0,0"

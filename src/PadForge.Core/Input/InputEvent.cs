@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace PadForge.Core.Input;
 
 public enum InputKind
@@ -66,6 +68,40 @@ public static class ScanCode
         if (!Names.TryGetValue(code, out var name))
             return $"SC{code:X3}";
         return extended ? "E0+" + name : name;
+    }
+
+    /// <summary>E0 keys carry 0x100, the same convention the engine's key ids use.</summary>
+    private const int ExtendedFlag = 0x100;
+
+    /// <summary>
+    /// Reverse of <see cref="Name"/>: a key name back to an engine key id, with
+    /// 0x100 set for an "E0+" name. Accepts "R", "F5", "E0+Home" and "SC04B".
+    /// Returns -1 when the name is not one we know.
+    /// </summary>
+    public static int ByName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return -1;
+
+        string wanted = name.Trim();
+        bool extended = false;
+        if (wanted.StartsWith("E0+", StringComparison.OrdinalIgnoreCase))
+        {
+            extended = true;
+            wanted = wanted[3..].Trim();
+        }
+
+        if (wanted.StartsWith("SC", StringComparison.OrdinalIgnoreCase) &&
+            ushort.TryParse(wanted.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ushort raw))
+            return extended ? ExtendedFlag | raw : raw;
+
+        foreach (var (code, label) in Names)
+        {
+            if (string.Equals(label, wanted, StringComparison.OrdinalIgnoreCase))
+                return extended ? ExtendedFlag | code : code;
+        }
+
+        return -1;
     }
 }
 

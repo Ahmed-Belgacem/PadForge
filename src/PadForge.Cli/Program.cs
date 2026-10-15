@@ -42,6 +42,9 @@ if (args.Length > 0 && args[0] == "hidscan")
     return 0;
 }
 
+if (args.Length > 0 && args[0] == "grab")
+    return RunGrab(args);
+
 if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
 {
     Console.WriteLine("PadForge CLI");
@@ -62,10 +65,70 @@ if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
     Console.WriteLine("                        same, but reads the physical mouse instead of");
     Console.WriteLine("                        injecting — no driver, no admin needed. Add --hid");
     Console.WriteLine("                        when the remapper hides the pointer (grabs it)");
+    Console.WriteLine("  hidscan               list the HID collections the mouse/keyboard use");
+    Console.WriteLine("  grab [sec]            take the mouse's HID collection exclusively (the");
+    Console.WriteLine("                        reWASD trick that re-arms aim assist) and report what");
+    Console.WriteLine("                        arrives; close reWASD first or the take fails err=5");
     return 0;
 }
 
 return RunOutputSmokeTest();
+
+static int RunGrab(string[] args)
+{
+    double seconds = 10;
+    if (args.Length > 1 && double.TryParse(args[1], out double s) && s > 0)
+        seconds = s;
+
+    Console.WriteLine("Taking the physical mouse's HID collection exclusively...");
+    using var grab = HidMouseGrab.Start();
+
+    if (!grab.Started)
+    {
+        Console.WriteLine("FAILED: " + grab.Error);
+        Console.WriteLine();
+        Console.WriteLine("err=5 means something else already owns the mouse - almost always");
+        Console.WriteLine("reWASD. Close reWASD (its tray icon -> Exit) and run this again.");
+        return 1;
+    }
+
+    Console.WriteLine($"TAKEN: {grab.Collections} collection(s) - Windows no longer sees the mouse.");
+    Console.WriteLine($"Move the mouse for {seconds:0} seconds; the deltas below come straight");
+    Console.WriteLine("from the HID reports, and no other program should see any movement.");
+    Console.WriteLine();
+
+    var events = new List<InputEvent>();
+    long dx = 0, dy = 0, moves = 0, buttons = 0;
+    double end = Environment.TickCount64 + seconds * 1000;
+
+    while (Environment.TickCount64 < end)
+    {
+        events.Clear();
+        int n = grab.Drain(events);
+        foreach (var ev in events)
+        {
+            switch (ev.Kind)
+            {
+                case InputKind.MouseMove: moves++; dx += ev.X; dy += ev.Y; break;
+                case InputKind.MouseButtonDown:
+                case InputKind.MouseButtonUp: buttons++; break;
+            }
+        }
+
+        if (n == 0)
+            Thread.Sleep(2);
+    }
+
+    Console.WriteLine($"movement events : {moves}");
+    Console.WriteLine($"total X/Y       : {dx} / {dy}");
+    Console.WriteLine($"button events   : {buttons}");
+    Console.WriteLine();
+    Console.WriteLine(moves > 0
+        ? "OK - the grab reads the mouse itself. This is the reWASD behaviour."
+        : "No movement arrived - did the mouse move? (works only while this runs)");
+
+    return moves > 0 ? 0 : 1;
+}
 
 static int RunImport(string[] args)
 {

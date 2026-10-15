@@ -78,6 +78,12 @@ public partial class MainWindow : Window
         _vm.HideWheel = _settings.HideWheel;
         _vm.HideWheelChanged += OnHideWheelChanged;
 
+        _vm.GrabMouseAtHid = _settings.GrabMouseAtHid;
+        _vm.GrabMouseAtHidChanged += OnGrabMouseAtHidChanged;
+
+        _vm.ExtraBindings = _settings.ExtraBindings;
+        _vm.ExtraBindingsChanged += OnExtraBindingsChanged;
+
         _timer = new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(33),
@@ -132,6 +138,47 @@ public partial class MainWindow : Window
 
         if (_engine is not null)
             _engine.HideWheel = value;
+    }
+
+    /// <summary>Keeps the HID-grab option: remembered, and applied live if running.</summary>
+    private void OnGrabMouseAtHidChanged(bool value)
+    {
+        _settings.GrabMouseAtHid = value;
+        _settings.Save();
+
+        if (_engine is not null)
+            _engine.GrabMouseAtHid = value;
+    }
+
+    /// <summary>
+    /// Keeps the extra bindings and re-applies them. They change the profile's layers,
+    /// so a running engine keeps the set it started with; the change lands the next
+    /// time it starts (or immediately when it is not running).
+    /// </summary>
+    private void OnExtraBindingsChanged(string value)
+    {
+        _settings.ExtraBindings = value;
+        _settings.Save();
+
+        if (_cts is not null)
+        {
+            _vm.StatusText = "Extra keys apply the next time the engine starts.";
+            return;
+        }
+
+        if (_runtime is { SourcePath.Length: > 0 } runtime && File.Exists(runtime.SourcePath))
+            LoadProfile(runtime.SourcePath);
+    }
+
+    /// <summary>Adds this session's extra key bindings on top of a freshly built profile.</summary>
+    private void ApplyExtraBindings()
+    {
+        if (_runtime is null)
+            return;
+
+        var result = ExtraBindings.Apply(_runtime, _settings.ExtraBindings);
+        if (result.Errors.Count > 0)
+            _vm.StatusText = "Extra keys — " + string.Join("; ", result.Errors);
     }
 
     private void OnTick(object? sender, EventArgs e)
@@ -206,6 +253,7 @@ public partial class MainWindow : Window
         {
             var profile = RewasdProfileLoader.Load(path);
             _runtime = ProfileRuntime.Build(profile, path);
+            ApplyExtraBindings();
             _vm.LoadProfile(_runtime, path);
             RegisterToggleHotkey();
             UpdateSensitivityUi();
@@ -272,6 +320,7 @@ public partial class MainWindow : Window
         engine.HideMouse = _vm.HideMouse;
         engine.HideKeyboard = _vm.HideKeyboard;
         engine.HideWheel = _vm.HideWheel;
+        engine.GrabMouseAtHid = _vm.GrabMouseAtHid;
         engine.EscapeKey = _hotkeyScan;
         ApplyTrims(engine);
 
@@ -294,8 +343,11 @@ public partial class MainWindow : Window
                           : _vm.HideMouse ? "The physical mouse"
                           : _vm.HideKeyboard ? "The physical keyboard"
                           : "Nothing";
+            string grab = _vm.GrabMouseAtHid
+                ? "  The mouse's HID collection is taken exclusively, so Windows itself never sees it — that is what keeps aim assist armed."
+                : "";
             _vm.StatusText = "Capturing. " + hidden + " stays from the game and the pad drives it. " +
-                             "Everything is back while the profile's off layer is engaged." + toggle;
+                             "Everything is back while the profile's off layer is engaged." + grab + toggle;
         });
 
         _vm.IsRunning = true;

@@ -97,6 +97,29 @@ public sealed class RemapEngine : IDisposable
     public bool HideWheel { get; set; }
 
     /// <summary>
+    /// When true the engine takes the physical mouse's HID collection exclusively,
+    /// the way reWASD does, and reads the mouse itself.
+    ///
+    /// This is the piece that actually re-arms Warzone's aim assist. Swallowing
+    /// strokes inside the mouse <i>class</i> stack (Interception) hides the mouse
+    /// from the desktop, but the game reads Raw Input, which is fed below that — so
+    /// the add-on can still tell a mouse is there. Holding the collection with no
+    /// sharing stops Windows from receiving a report at all, which is exactly what
+    /// reWASD does and why it keeps aim assist (§18a, §27).
+    ///
+    /// Off by default: it republishes nothing, so while it is on the desktop has no
+    /// pointer (the pad still works, and the off layer or the stop hotkey gives the
+    /// mouse straight back).
+    /// </summary>
+    public bool GrabMouseAtHid { get; set; }
+
+    /// <summary>One-line state of the HID grab, for the UI status line.</summary>
+    public string GrabStatus { get; private set; } = "off";
+
+    private HidMouseGrab? _grab;
+    private double _grabRetryAtMs;
+
+    /// <summary>
     /// When true the physical keyboard is hidden whole while remapping, except for
     /// <see cref="EscapeKey"/>. Off by default, because the config only maps part of
     /// the board — the keys it does not map (R for reload, B, V, …) are real in-game
@@ -186,8 +209,11 @@ public sealed class RemapEngine : IDisposable
         {
             while (!token.IsCancellationRequested)
             {
+                EnsureGrab();
+
                 batch.Clear();
                 _input.Poll(batch);
+                _grab?.Drain(batch);
 
                 foreach (var ev in batch)
                     Handle(ev);
@@ -205,6 +231,7 @@ public sealed class RemapEngine : IDisposable
                     string line =
                         $"layer={_layer} ({_profile.ShiftDescription(_layer)})  " +
                         $"events={_eventsSeen} swallowed={_eventsSwallowed}  " +
+                        $"mouseHid={GrabStatus}  " +
                         $"L={_wantAxes[(int)PadAxis.LeftStickX]},{_wantAxes[(int)PadAxis.LeftStickY]} " +
                         $"R={_wantAxes[(int)PadAxis.RightStickX]},{_wantAxes[(int)PadAxis.RightStickY]}";
                     Status?.Invoke(line);
@@ -221,6 +248,12 @@ public sealed class RemapEngine : IDisposable
         finally
         {
             Release();
+            if (_grab is not null)
+            {
+                _grab.Dispose();
+                _grab = null;
+                GrabStatus = "off";
+            }
             _input.ShouldSwallow = null;
             if (timerRaised)
             {
@@ -232,10 +265,67 @@ public sealed class RemapEngine : IDisposable
 
     // ---- input ----
 
+    /// <summary>
+    /// Takes or gives back the physical mouse's HID collection to match the current
+    /// layer. Called once per loop iteration, on the loop thread, so the grab is only
+    /// ever touched from one place.
+    /// </summary>
+    private void EnsureGrab()
+    {
+        bool want = Enabled && GrabMouseAtHid && !_profile.Layer(_layer).IsPassthrough;
+
+        if (!want)
+        {
+            if (_grab is not null)
+            {
+                _grab.Dispose();
+                _grab = null;
+                _grabRetryAtMs = 0;
+                GrabStatus = "released";
+                WriteTrace("mouse HID: released (mouse handed back to Windows)");
+            }
+            else if (!GrabMouseAtHid)
+            {
+                GrabStatus = "off";
+            }
+            return;
+        }
+
+        if (_grab is not null)
+            return;
+
+        // Retry a failed take, but not every millisecond: the usual reason is that
+        // something else (reWASD) is holding the mouse, and that will not change
+        // between two ticks.
+        if (_nowMs < _grabRetryAtMs)
+            return;
+
+        var grab = HidMouseGrab.Start();
+        if (grab.Started)
+        {
+            _grab = grab;
+            GrabStatus = $"taken x{grab.Collections}";
+            WriteTrace($"mouse HID: taken ({grab.Collections} collection(s)) - Windows no longer sees the mouse");
+        }
+        else
+        {
+            grab.Dispose();
+            _grabRetryAtMs = _nowMs + 2000;
+            GrabStatus = "failed: " + (grab.Error ?? "unknown");
+            WriteTrace("mouse HID: NOT taken - " + GrabStatus);
+        }
+    }
+
     private void Handle(InputEvent ev)
     {
         if (ev.IsMouse)
         {
+            // While the grab owns the mouse, its events (Device < 0) are the only
+            // mouse truth; anything still arriving down the class stack is stale and
+            // must not be counted twice.
+            if (_grab is not null && ev.Device >= 0)
+                return;
+
             switch (ev.Kind)
             {
                 case InputKind.MouseMove:
@@ -326,14 +416,18 @@ public sealed class RemapEngine : IDisposable
             //     that has nothing to do with aiming, so it has its own switch and
             //     passes by default;
             //   * buttons follow the config, exactly as before.
-            swallow = ev.Kind switch
-            {
-                InputKind.MouseMove => HideMouse,
-                InputKind.MouseWheel => HideWheel,
-                InputKind.MouseButtonDown or InputKind.MouseButtonUp
-                    => layer.MouseButtons.ContainsKey(MouseButtonId(ev)),
-                _ => false,
-            };
+            // While the HID grab owns the mouse, everything the class stack still
+            // produces is stale, so it all goes.
+            swallow = _grab is not null
+                ? true
+                : ev.Kind switch
+                {
+                    InputKind.MouseMove => HideMouse,
+                    InputKind.MouseWheel => HideWheel,
+                    InputKind.MouseButtonDown or InputKind.MouseButtonUp
+                        => layer.MouseButtons.ContainsKey(MouseButtonId(ev)),
+                    _ => false,
+                };
         }
         else
         {

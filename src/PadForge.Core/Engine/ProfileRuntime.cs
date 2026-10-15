@@ -59,6 +59,53 @@ public sealed class ProfileRuntime
 
     public static ushort CodeOf(int key) => (ushort)(key & 0x7F);
 
+    /// <summary>
+    /// Adds an extra keyboard binding on top of what the config already says, the
+    /// way reWASD's own "map R to X" guidance does.
+    ///
+    /// The point is keys the config never mentions: they are not "unmapped" in
+    /// reWASD's sense, so they simply leak to the game as real keyboard input. R is
+    /// the obvious one — the reference config maps F to X but not R, so R reaches
+    /// Warzone as a keyboard event even while everything else is hidden.
+    ///
+    /// It goes into <b>every</b> layer that remaps something, not just the base
+    /// layer, because a key that is hidden in one layer and missing in another is
+    /// exactly how a single leaked keystroke slips through. The engine hides the
+    /// source key anywhere it appears in <c>Keys</c>, so adding it here also makes
+    /// it disappear — one key, one glyph, no double action.
+    /// </summary>
+    public void AddExtraKeyBinding(int key, PadBinding binding)
+    {
+        foreach (var layer in _layers.Values)
+        {
+            if (layer.IsPassthrough)
+                continue;
+
+            if (layer.Keys.TryGetValue(key, out var list))
+                list.Add(binding);
+            else
+                layer.Keys[key] = new List<PadBinding> { binding };
+        }
+    }
+
+    /// <summary>Same as <see cref="AddExtraKeyBinding"/> but for a mouse button.</summary>
+    public void AddExtraMouseBinding(int buttonId, PadBinding binding)
+    {
+        foreach (var layer in _layers.Values)
+        {
+            if (layer.IsPassthrough)
+                continue;
+
+            if (layer.MouseButtons.TryGetValue(buttonId, out var list))
+                list.Add(binding);
+            else
+                layer.MouseButtons[buttonId] = new List<PadBinding> { binding };
+        }
+    }
+
+    /// <summary>The engine key id for a key by name ("R", "F5", "E0+Home"), or -1.</summary>
+    public static int KeyByName(string name) => Input.ScanCode.ByName(name);
+
     public static ProfileRuntime Build(RewasdProfile profile, string? sourcePath = null)
     {
         var runtime = new ProfileRuntime

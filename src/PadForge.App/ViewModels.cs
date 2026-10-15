@@ -276,6 +276,55 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>Raised when the user flips the option, so it can be saved and applied live.</summary>
     public event Action<bool>? HideWheelChanged;
 
+    /// <summary>
+    /// Whether PadForge takes the mouse away from Windows at the HID level while
+    /// remapping. This is the switch that makes Warzone keep aim assist armed: the
+    /// game reads Raw Input, which is fed below the mouse class stack, so swallowing
+    /// strokes there is not enough. reWASD does exactly this (it opens the physical
+    /// mouse collection with no sharing), and it is why reWASD keeps aim assist.
+    /// </summary>
+    private bool _grabMouseAtHid;
+    public bool GrabMouseAtHid
+    {
+        get => _grabMouseAtHid;
+        set
+        {
+            if (_grabMouseAtHid == value) return;
+            _grabMouseAtHid = value;
+            Raise();
+            Raise(nameof(GrabMouseAtHidDetail));
+            GrabMouseAtHidChanged?.Invoke(value);
+        }
+    }
+
+    public string GrabMouseAtHidDetail => _grabMouseAtHid
+        ? "the game gets no mouse at all - this is what re-arms aim assist"
+        : "the mouse still reaches Windows below the remapper (aim assist can drop)";
+
+    /// <summary>Raised when the user flips the option, so it can be saved and applied live.</summary>
+    public event Action<bool>? GrabMouseAtHidChanged;
+
+    /// <summary>
+    /// Extra key → pad bindings on top of the profile, one per comma, e.g. "R=X".
+    /// Keys the profile never mentions (R, in the reference config) are not unmapped
+    /// in reWASD's sense — they are simply not mappings, so they reach the game as
+    /// real keyboard input. A target here hides the key and presses the pad instead.
+    /// </summary>
+    private string _extraBindings = "";
+    public string ExtraBindings
+    {
+        get => _extraBindings;
+        set
+        {
+            if (_extraBindings == value) return;
+            _extraBindings = value;
+            Raise();
+            ExtraBindingsChanged?.Invoke(value);
+        }
+    }
+
+    public event Action<string>? ExtraBindingsChanged;
+
     /// <summary>How to turn remapping off and on again, read from the profile itself.</summary>
     private string _toggleHint = "";
     public string ToggleHint

@@ -17,6 +17,11 @@ namespace PadForge.App;
 ///         the game sees a controller and nothing else);</item>
 ///   <item><c>HideKeyboard</c> — the same, for the physical keyboard.</item>
 ///   <item><c>HideWheel</c> — whether the mouse wheel is hidden as well.</item>
+///   <item><c>GrabMouseAtHid</c> — whether the physical mouse is taken away from
+///         Windows entirely (its HID collection held with no sharing), which is
+///         the switch that actually keeps aim assist armed;</item>
+///   <item><c>ExtraBindings</c> — key → pad bindings added on top of the profile,
+///         e.g. <c>R=X</c> for keys the config never mentions.</item>
 /// </list>
 ///
 /// A missing or corrupt file is never fatal: it just means the defaults, and the
@@ -42,6 +47,23 @@ internal sealed class AppSettings
     /// on to keep the wheel from the game too.
     /// </summary>
     public bool HideWheel { get; set; }
+
+    /// <summary>
+    /// Off by default. When on, PadForge takes the physical mouse's HID collection
+    /// exclusively while remapping, the way reWASD does, so Windows — and therefore
+    /// the game's Raw Input — never sees a mouse report at all. This is the switch
+    /// that actually re-arms Warzone's aim assist. While it is on the desktop has no
+    /// pointer, so it is opt-in; the off layer and the stop hotkey give it back.
+    /// </summary>
+    public bool GrabMouseAtHid { get; set; }
+
+    /// <summary>
+    /// Extra key → pad bindings applied on top of the profile, one per comma, written
+    /// "R=X". Default "R=X": the reference config maps F to X but never mentions R, so
+    /// R would otherwise reach the game as a real keyboard event. Clear the box to
+    /// turn the extras off.
+    /// </summary>
+    public string ExtraBindings { get; set; } = "R=X";
 
     private static string FilePath
     {

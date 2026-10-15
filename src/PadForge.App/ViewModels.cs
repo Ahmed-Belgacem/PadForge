@@ -217,7 +217,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     public string HideMouseDetail => _hideMouse
-        ? "the game sees only the pad"
+        ? "no mouse movement reaches the game"
         : "the real mouse keeps driving the game too";
 
     /// <summary>Raised when the user flips the option, so it can be saved and applied live.</summary>
@@ -229,7 +229,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// mouse switch closes: the config only hides the keys it maps, so an unmapped
     /// key reaching the game reads as keyboard-and-mouse and drops aim assist.
     /// </summary>
-    private bool _hideKeyboard = true;
+    private bool _hideKeyboard;
     public bool HideKeyboard
     {
         get => _hideKeyboard;
@@ -245,10 +245,36 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public string HideKeyboardDetail => _hideKeyboard
         ? "only the stop hotkey still reaches Windows"
-        : "unmapped keys keep reaching the game";
+        : "unmapped keys (reload, map, …) keep working";
 
     /// <summary>Raised when the user flips the option, so it can be saved and applied live.</summary>
     public event Action<bool>? HideKeyboardChanged;
+
+    /// <summary>
+    /// Whether the mouse wheel is hidden from the game along with the movement.
+    /// Off by default: the wheel is normally a real in-game bind (weapon swap) and
+    /// is not what turns aim assist off.
+    /// </summary>
+    private bool _hideWheel;
+    public bool HideWheel
+    {
+        get => _hideWheel;
+        set
+        {
+            if (_hideWheel == value) return;
+            _hideWheel = value;
+            Raise();
+            Raise(nameof(HideWheelDetail));
+            HideWheelChanged?.Invoke(value);
+        }
+    }
+
+    public string HideWheelDetail => _hideWheel
+        ? "the wheel does not reach the game either"
+        : "the wheel still swaps weapons in the game";
+
+    /// <summary>Raised when the user flips the option, so it can be saved and applied live.</summary>
+    public event Action<bool>? HideWheelChanged;
 
     /// <summary>How to turn remapping off and on again, read from the profile itself.</summary>
     private string _toggleHint = "";

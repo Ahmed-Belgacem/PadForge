@@ -16,6 +16,7 @@ namespace PadForge.App;
 ///         and the game while remapping (this is the switch that decides whether
 ///         the game sees a controller and nothing else);</item>
 ///   <item><c>HideKeyboard</c> — the same, for the physical keyboard.</item>
+///   <item><c>HideWheel</c> — whether the mouse wheel is hidden as well.</item>
 /// </list>
 ///
 /// A missing or corrupt file is never fatal: it just means the defaults, and the
@@ -29,12 +30,18 @@ internal sealed class AppSettings
     public bool HideMouse { get; set; } = true;
 
     /// <summary>
-    /// Also hidden by default. The config only hides the keys it maps, so an
-    /// unmapped key (reload, map, ...) would reach the game and read as
-    /// keyboard-and-mouse input — which drops Warzone's aim assist. The stop
-    /// hotkey always stays live, so the keyboard can never disappear for good.
+    /// Off by default. The config only maps part of the board, so the keys it does
+    /// not map (R for reload, B, V, …) are real in-game binds that must keep
+    /// working. Turn it on to hide the whole keyboard except the stop hotkey.
     /// </summary>
-    public bool HideKeyboard { get; set; } = true;
+    public bool HideKeyboard { get; set; }
+
+    /// <summary>
+    /// Off by default: the wheel is normally a real in-game bind (weapon swap) and
+    /// is not what turns aim assist off. Turn it on when <see cref="HideMouse"/> is
+    /// on to keep the wheel from the game too.
+    /// </summary>
+    public bool HideWheel { get; set; }
 
     private static string FilePath
     {

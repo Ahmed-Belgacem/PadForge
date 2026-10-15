@@ -90,10 +90,17 @@ public sealed class RemapEngine : IDisposable
     public bool HideMouse { get; set; } = true;
 
     /// <summary>
+    /// When true the mouse wheel also stays from the game, alongside movement.
+    /// Off by default: the wheel is normally a real in-game bind (weapon swap) and
+    /// is not what turns aim assist off.
+    /// </summary>
+    public bool HideWheel { get; set; }
+
+    /// <summary>
     /// When true the physical keyboard is hidden whole while remapping, except for
-    /// <see cref="EscapeKey"/>. The config only hides the keys it maps, so an
-    /// unmapped key (reload, map, ...) would otherwise reach the game and can read
-    /// as keyboard-and-mouse input — which is what drops Warzone's aim assist.
+    /// <see cref="EscapeKey"/>. Off by default, because the config only maps part of
+    /// the board — the keys it does not map (R for reload, B, V, …) are real in-game
+    /// binds. Turning it on leaves only the escape key and the pad reaching the game.
     /// Requires <see cref="EscapeKey"/> to be set; without one it stays off, because
     /// hiding the keyboard with no way back would lock the user out.
     /// </summary>
@@ -312,21 +319,32 @@ public sealed class RemapEngine : IDisposable
         bool swallow;
         if (ev.IsMouse)
         {
-            // The whole physical mouse is hidden, not just the buttons the config
-            // maps. A wheel tick or an unmapped button (middle-click) reaching the
-            // game is enough for Warzone to flip "Aiming Input Device" back to Mouse
-            // and drop aim assist — even though the input mode still reads as
-            // Controller. This is reWASD's "enhanced mouse mute" (its settings file
-            // has EnhancedMouseMute: 1). Hiding just the mapped buttons was the gap.
-            swallow = HideMouse || layer.MouseButtons.ContainsKey(MouseButtonId(ev));
+            // Hidden per kind, because the pieces are used very differently:
+            //   * movement is what turns Warzone's aim assist off, so HideMouse
+            //     owns it and it is on by default;
+            //   * the wheel is usually a real in-game bind (next/previous weapon)
+            //     that has nothing to do with aiming, so it has its own switch and
+            //     passes by default;
+            //   * buttons follow the config, exactly as before.
+            swallow = ev.Kind switch
+            {
+                InputKind.MouseMove => HideMouse,
+                InputKind.MouseWheel => HideWheel,
+                InputKind.MouseButtonDown or InputKind.MouseButtonUp
+                    => layer.MouseButtons.ContainsKey(MouseButtonId(ev)),
+                _ => false,
+            };
         }
         else
         {
             int key = ProfileRuntime.KeyOf(ev.Code, ev.Extended);
 
+            // The whole keyboard is hidden only when the user asks for it, because
+            // the config maps just part of the board — the rest (R for reload, B,
+            // V, …) are real in-game binds that must keep working. Off by default.
             // The escape key (the stop hotkey) always passes, so a hidden keyboard
-            // can never lock the user out; with no escape key configured, fall back
-            // to hiding only what the layer maps.
+            // can never lock the user out; with no escape key set, fall back to
+            // hiding only what the layer maps.
             swallow = HideKeyboard && EscapeKey >= 0 && key != EscapeKey
                 ? true
                 : layer.Keys.ContainsKey(key);

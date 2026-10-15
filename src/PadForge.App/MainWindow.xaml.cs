@@ -75,6 +75,9 @@ public partial class MainWindow : Window
         _vm.HideKeyboard = _settings.HideKeyboard;
         _vm.HideKeyboardChanged += OnHideKeyboardChanged;
 
+        _vm.HideWheel = _settings.HideWheel;
+        _vm.HideWheelChanged += OnHideWheelChanged;
+
         _timer = new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(33),
@@ -119,6 +122,16 @@ public partial class MainWindow : Window
 
         if (_engine is not null)
             _engine.HideKeyboard = value;
+    }
+
+    /// <summary>Keeps the hide-wheel option: remembered, and applied live if running.</summary>
+    private void OnHideWheelChanged(bool value)
+    {
+        _settings.HideWheel = value;
+        _settings.Save();
+
+        if (_engine is not null)
+            _engine.HideWheel = value;
     }
 
     private void OnTick(object? sender, EventArgs e)
@@ -258,6 +271,7 @@ public partial class MainWindow : Window
 
         engine.HideMouse = _vm.HideMouse;
         engine.HideKeyboard = _vm.HideKeyboard;
+        engine.HideWheel = _vm.HideWheel;
         engine.EscapeKey = _hotkeyScan;
         ApplyTrims(engine);
 
@@ -276,9 +290,11 @@ public partial class MainWindow : Window
         engine.Started += () => Dispatcher.BeginInvoke(() =>
         {
             string toggle = string.IsNullOrEmpty(_vm.ToggleHint) ? "" : "  " + _vm.ToggleHint;
-            _vm.StatusText = "Capturing. The physical mouse" +
-                             (_vm.HideKeyboard ? " and keyboard" : "") +
-                             " are held by PadForge, so the game sees only the pad. " +
+            string hidden = _vm.HideMouse && _vm.HideKeyboard ? "The physical mouse and keyboard"
+                          : _vm.HideMouse ? "The physical mouse"
+                          : _vm.HideKeyboard ? "The physical keyboard"
+                          : "Nothing";
+            _vm.StatusText = "Capturing. " + hidden + " stays from the game and the pad drives it. " +
                              "Everything is back while the profile's off layer is engaged." + toggle;
         });
 

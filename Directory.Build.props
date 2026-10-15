@@ -1,0 +1,25 @@
+<Project>
+
+  <!--
+    Every PadForge binary is 64-bit, everywhere, on purpose.
+
+    Why this file exists: the Interception filter is a 64-bit native DLL
+    (interception.dll), and we build with the 32-bit SDK host at
+    "C:\Program Files (x86)\dotnet". Without a pinned PlatformTarget, a project
+    that has no RuntimeIdentifier gets a 32-bit apphost, and the first P/Invoke
+    into interception.dll fails with 0x8007000B ("an attempt was made to load a
+    program with an incorrect format"). That is exactly what happened to
+    PadForge.Cli in status §29h, and it silently made a whole test run invalid.
+
+    Pinning it here means a new project cannot reintroduce the bug.
+
+    Note: PlatformTarget is deliberate and <Platforms> is deliberately NOT set -
+    setting <Platforms> would change $(Platform) and move build output under
+    bin\x64\, which would break every documented output path.
+  -->
+  <PropertyGroup>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+
+</Project>

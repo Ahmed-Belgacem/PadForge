@@ -78,6 +78,8 @@ public sealed class HidMouse : IPhysicalMouse
         {
             var data = new SpDeviceInterfaceData { CbSize = (uint)Marshal.SizeOf<SpDeviceInterfaceData>() };
             int found = 0;
+            int mice = 0, miceSharedDenied = 0, miceExclDenied = 0, keyboards = 0;
+            lines.Add($"elevated={Environment.IsPrivilegedProcess}  (mouse takes need an elevated process)");
             for (uint i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref hidGuid, i, ref data); i++)
             {
                 SetupDiGetDeviceInterfaceDetail(set, ref data, IntPtr.Zero, 0, out uint needed, IntPtr.Zero);
@@ -105,29 +107,60 @@ public sealed class HidMouse : IPhysicalMouse
                 }
 
                 found++;
+
+                // Probe 1: open the way everything else does (sharing on).
+                ushort up = 0, us = 0;
+                int inLen = 0;
+                string shared;
                 IntPtr h = CreateFile(path, GenericRead, FileShareRead | FileShareWrite,
                                       IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
                 if (h == new IntPtr(-1))
                 {
-                    lines.Add($"{path}\n    open FAILED err={Marshal.GetLastWin32Error()}");
-                    continue;
+                    shared = $"FAILED err={Marshal.GetLastWin32Error()}";
                 }
-
-                if (!HidD_GetPreparsedData(h, out IntPtr pp))
+                else
                 {
-                    lines.Add($"{path}\n    preparsed FAILED err={Marshal.GetLastWin32Error()}");
+                    shared = "ok";
+                    if (HidD_GetPreparsedData(h, out IntPtr pp))
+                    {
+                        var caps = new HidpCaps();
+                        if (HidP_GetCaps(pp, ref caps) == HidpStatusSuccess)
+                        {
+                            up = caps.UsagePage;
+                            us = caps.Usage;
+                            inLen = caps.InputReportByteLength;
+                        }
+                        HidD_FreePreparsedData(pp);
+                    }
                     CloseHandle(h);
-                    continue;
                 }
 
-                var caps = new HidpCaps();
-                int st = HidP_GetCaps(pp, ref caps);
-                lines.Add($"{path}\n    open ok  status=0x{st:X}  usagePage=0x{caps.UsagePage:X} usage=0x{caps.Usage:X}  inLen={caps.InputReportByteLength}");
-                HidD_FreePreparsedData(pp);
-                CloseHandle(h);
+                // Probe 2: open with no sharing at all - what the grab needs.
+                string exclusive;
+                IntPtr hx = CreateFile(path, GenericRead, 0, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+                if (hx == new IntPtr(-1))
+                    exclusive = $"FAILED err={Marshal.GetLastWin32Error()}";
+                else
+                {
+                    exclusive = "ok";
+                    CloseHandle(hx);
+                }
+
+                bool isMouse = up == UsagePageGeneric && us == UsageMouse;
+                bool isKbd = up == UsagePageGeneric && us == 0x06;
+                if (isMouse) { mice++; if (shared != "ok") miceSharedDenied++; if (exclusive != "ok") miceExclDenied++; }
+                if (isKbd) keyboards++;
+
+                lines.Add($"{path}\n    {up:X2}/{us:X2} kind={(isMouse ? "MOUSE" : isKbd ? "keyboard" : "other")} inLen={inLen}" +
+                          $"\n    shared={shared}   exclusive={exclusive}{(isMouse ? "   <== this is the one the grab needs" : "")}");
             }
 
-            lines.Add($"({found} HID interface(s) seen)");
+            lines.Add($"({found} HID interface(s); mouse={mice} [shared-denied={miceSharedDenied}, exclusive-denied={miceExclDenied}], keyboard={keyboards})");
+            lines.Add(mice == 0
+                ? "No collection reports usage 1/2 - the physical mouse is hidden from this process entirely."
+                : miceExclDenied > 0
+                    ? "The mouse collection exists but cannot be taken exclusively: something already owns it."
+                    : "The mouse collection can be taken exclusively right now.");
         }
         finally
         {

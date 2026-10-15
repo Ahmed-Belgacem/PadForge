@@ -45,6 +45,9 @@ if (args.Length > 0 && args[0] == "hidscan")
 if (args.Length > 0 && args[0] == "grab")
     return RunGrab(args);
 
+if (args.Length > 0 && args[0] == "raw")
+    return RunRaw(args);
+
 if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
 {
     Console.WriteLine("PadForge CLI");
@@ -69,6 +72,8 @@ if (args.Length > 0 && args[0] is "-h" or "--help" or "help")
     Console.WriteLine("  grab [sec]            take the mouse's HID collection exclusively (the");
     Console.WriteLine("                        reWASD trick that re-arms aim assist) and report what");
     Console.WriteLine("                        arrives; close reWASD first or the take fails err=5");
+    Console.WriteLine("  raw [sec]             read the mouse via Raw Input - exactly what a game");
+    Console.WriteLine("                        reads - and say whether it is live or dark");
     return 0;
 }
 
@@ -562,6 +567,53 @@ static int RunDevices()
 
 // Prints raw input for a few seconds. With --hide it swallows everything, which is
 // the experiment that tells us whether the game watched the real keyboard/mouse.
+static int RunRaw(string[] args)
+{
+    double seconds = 6.0;
+    if (args.Length > 1 && double.TryParse(args[1], out double s) && s > 0)
+        seconds = s;
+
+    using var raw = RawMouse.Start();
+    if (!raw.Started)
+    {
+        Console.WriteLine("Raw Input reader failed: " + raw.Error);
+        return 1;
+    }
+
+    Console.WriteLine($"Reading Raw Input (what a game sees) for {seconds:0} s.");
+    Console.WriteLine("Move the mouse continuously until it finishes.");
+    Console.WriteLine();
+
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    long dx = 0, dy = 0, updates = 0;
+    double nextTick = 1.0;
+    while (clock.Elapsed.TotalSeconds < seconds)
+    {
+        var (mx, my) = raw.TakeDeltas();
+        if (mx != 0 || my != 0)
+        {
+            updates++;
+            dx += Math.Abs(mx);
+            dy += Math.Abs(my);
+        }
+
+        if (clock.Elapsed.TotalSeconds >= nextTick)
+        {
+            Console.WriteLine($"  t={Math.Floor(nextTick),3:0}s   |dx|={dx,7}  |dy|={dy,7}  updates={updates}");
+            nextTick += 1.0;
+        }
+
+        Thread.Sleep(1);
+    }
+
+    Console.WriteLine();
+    Console.WriteLine($"RAW INPUT RESULT:  motion updates={updates}   |dx|={dx}   |dy|={dy}");
+    Console.WriteLine(updates == 0
+        ? "=> DARK: the Raw Input feed saw nothing - a game would not see the mouse."
+        : "=> LIVE: the Raw Input feed saw the mouse - a game WILL see it.");
+    return 0;
+}
+
 static int RunCapture(string[] args)
 {
     double seconds = 10.0;

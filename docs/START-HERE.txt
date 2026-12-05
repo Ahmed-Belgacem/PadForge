@@ -1,0 +1,147 @@
+PadForge
+========
+
+=============================================================================
+WHAT THIS IS
+=============================================================================
+
+PadForge reads your reWASD ".rewasd" configs and does the same job: your
+keyboard and mouse drive a virtual controller, so a game sees a pad.
+
+reWASD does NOT need to be installed, working, or licensed for PadForge to
+work. PadForge only reads the .rewasd files, and those are plain text.
+
+For how close this is to reWASD - what is identical, what is approximate, and
+what is missing - see the file next to this one:
+"WHAT IS IDENTICAL AND WHAT IS NOT.txt".
+
+
+=============================================================================
+STEP 1 - RUN IT
+=============================================================================
+
+Double-click:
+
+    PadForge.exe
+
+Windows will ask for administrator rights. Say yes. That is normal: the app has
+to talk to your keyboard and mouse at a low level, and to the controller driver.
+
+You do NOT need to install .NET. This folder carries its own copy.
+
+
+=============================================================================
+STEP 2 - IF IT SAYS "THE INTERCEPTION DRIVER WOULD NOT OPEN"
+=============================================================================
+
+Do this only if PadForge says so. The driver installs once, needs administrator
+rights, and needs a reboot afterwards.
+
+    a) Open the "driver" folder next to this file.
+    b) Right-click  install-interception.exe  ->  "Run as administrator".
+       (If it just opens and closes, open an administrator Command Prompt in
+       that folder and run:   install-interception.exe /install )
+    c) REBOOT.
+
+This driver is NOT part of reWASD. reWASD uses a different driver of its own, so
+having reWASD installed does not mean this one is here. If PadForge asks for it,
+install it.
+
+
+=============================================================================
+STEP 3 - LOAD YOUR CONFIG
+=============================================================================
+
+In PadForge, click "Load .rewasd..." and pick a config file.
+
+reWASD keeps its configs in:
+
+    C:\Users\Public\Documents\reWASD\Profiles\
+
+If they are not on this PC yet, copy that folder across from the other PC.
+(The "samples" folder here has a few examples so you can try it immediately.)
+
+Changing a config: click any line in the mappings list to change what that input
+does, or press "+  Add rule" to make a rule for an input that does not have one
+yet. The page reads in plain words - "F" and "X", not "DIK_F" and "XB, Stadia: X /
+DS4: Square / Nintendo: Y" - and everything you set is a button you click (the
+target, the activator, the mode, the layer), so there is nothing to spell out.
+When you are done, press "Save" to write the changes back into the .rewasd file.
+Nothing is written until you press Save.
+
+Mouse settings: open "Mouse Response" in the list on the left. The layer buttons
+at the top of that page (Main / OFF / ADS / para) pick which layer you are
+setting. Each layer keeps its own X and Y sensitivity, Smoothing and Noise
+Filter, so one layer can aim much faster or slower than another. A number marked
+"inherited from Main" is still coming from the base layer - type a number to give
+that layer its own. Values above 5000 are allowed. Press "Save" when you are done.
+
+
+=============================================================================
+STEP 4 - START REMAPPING
+=============================================================================
+
+Click "Start remap". The virtual controller appears to the game.
+
+PadForge shows a key in its status line (F9 by default). Press it to flip
+Remapping ON and OFF. That is your escape hatch if the mouse ever feels
+captured.
+
+While remapping is running you can just close the window: PadForge keeps
+running down in the notification area (bottom-right of the taskbar, possibly
+behind the small up-arrow), and the virtual controller stays connected, so a
+game never sees the pad disappear. Right-click that icon to open PadForge again,
+to flip Remapping, or to Exit properly.
+
+To stop everything, right-click the tray icon and choose "Exit PadForge".
+
+
+=============================================================================
+STEP 5 - OPTIONAL: START PADFORGE WITH NO UAC PROMPT
+=============================================================================
+
+PadForge asks for administrator rights every time, because it has to open two
+drivers. If you would rather not see that prompt, do this once:
+
+    a) Open the "setup" folder next to this file.
+    b) Right-click  "1 - Install no-UAC launch (optional).ps1"
+       ->  "Run as administrator".
+    c) From then on, start PadForge with the "PadForge (no UAC)" shortcut that
+       appears on your Desktop.
+
+You do NOT need this - PadForge works fine without it. To undo it, right-click
+"2 - Remove no-UAC launch.ps1" in the same folder and choose "Run as
+administrator".
+
+
+=============================================================================
+WHAT IS IN THIS FOLDER
+=============================================================================
+
+PadForge.exe          the app - this is the one you double-click
+interception.dll      the keyboard/mouse driver's client library - it must stay
+                      next to PadForge.exe
+everything else       what PadForge needs to run - please do not delete or move any
+                      of it
+driver\               the one-time Interception driver installer, and its licence
+licences\             third-party notices (HIDMaestro and friends)
+setup\                optional extras - see "STEP 5" above
+samples\              a few example configs
+START HERE.txt        this file
+WHAT IS IDENTICAL AND WHAT IS NOT.txt
+                      how close PadForge is to reWASD, and what is not the same
+
+
+=============================================================================
+LICENCES
+=============================================================================
+
+PadForge's own source code is in the project repository.
+
+Interception - the keyboard/mouse filter driver in driver\, and the
+interception.dll the app loads - is LGPL-3.0, free for NON-COMMERCIAL use.
+Its licence is in driver\LGPL-3.0.txt. Commercial use needs a licence from its
+author (Francisco Lopes, https://github.com/oblitum/Interception).
+
+HIDMaestro - the controller output engine - and everything else bundled: see the
+licences\ folder.

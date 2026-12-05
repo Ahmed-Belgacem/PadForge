@@ -7,17 +7,38 @@ This is the "build our own reWASD" project. It is written from scratch in
 learn how this class of software is built, and to end up with a tool that
 replaces reWASD for its author's own use.
 
-> The working AutoHotkey version this replaces (`pad_fixed 21.ahk`) is kept
-> alongside as a fallback. See `../status.md`.
+## Download
+
+Prebuilt, self-contained Windows binaries are attached to the
+[latest release](https://github.com/Ahmed-Belgacem/PadForge/releases/latest).
+No .NET install is required.
+
+1. Download `PadForge.exe` from the release.
+2. Run it (Windows will ask for administrator rights — that is expected).
+3. If PadForge reports the Interception driver is missing, run
+   `install-interception.exe` from `docs/driver/` as administrator, then reboot.
+
+See [`docs/START-HERE.txt`](docs/START-HERE.txt) for the full first-run guide.
+
+## Build from source
+
+Requires the .NET 9 SDK. From the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
+```
+
+The GUI is produced at `src/PadForge.App/bin/Release/net9.0-windows/PadForge.exe`.
+`tools/build.ps1` also verifies every binary is x64, which the Interception
+DLL requires.
 
 ## Scope
 
 PadForge is a general **keyboard/mouse → controller remapper**. It is *not* an
 anti-cheat evasion tool: it does not — and will not — try to make its virtual pad
 pass as genuine hardware to a game's anti-cheat, or to obtain controller aim assist
-in a game that reserves it for controllers. See `../status.md` §39 for the full
-account of why that line is where it is. Games that simply accept a standard virtual
-pad (the large majority) are the target.
+in a game that reserves it for controllers. Games that simply accept a standard
+virtual pad (the large majority) are the target.
 
 ## How it is meant to work (the shape of it)
 
@@ -300,3 +321,12 @@ kernel driver is still a per-machine install (`install-interception.exe`).
   machine, our data). We do **not** decompile or copy its binaries.
 - Tuning comes from **the reWASD config's declared parameters**, not from
   hand-tuned constants.
+
+## License
+
+PadForge is released under the [MIT License](LICENSE).
+
+It bundles or depends on third-party components with their own licenses:
+Interception (LGPL-3.0), Nefarius.ViGEm.Client (MIT), ViGEmBus (BSD-3-Clause)
+and the .NET runtime (MIT). See [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)
+for the full texts and source links.

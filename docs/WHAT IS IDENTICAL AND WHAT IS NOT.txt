@@ -1,0 +1,133 @@
+PadForge - the honest picture
+=============================
+
+This page answers one question plainly: how close is PadForge to reWASD, and
+what is NOT the same. It is here so the whole picture travels with the app.
+
+Nothing on this page is an accident. It is the honest list, kept short.
+
+
+=============================================================================
+WHAT IS IDENTICAL
+=============================================================================
+
+- The controller the game sees. PadForge presents the pad your config asks
+  for - an Xbox One pad for a config written for one, the wired Xbox 360
+  otherwise - with the same vendor and product id, the same product name, the
+  same buttons, sticks and report. This was read back out of Windows and
+  checked: the identity and the product string match for both.
+
+- XInput (what nearly every game uses to read a controller) reads PadForge's
+  pad exactly as it reads a real one. Tested: XInput answers when the pad is
+  there, so a game cannot tell ours apart from a real pad this way.
+
+- Your reWASD configs. PadForge reads the .rewasd files directly. reWASD does
+  not need to be installed, working, or licensed.
+
+- A config's own layer hotkeys. When a config switches a layer on with a key
+  and that layer switches itself back off with the same key (the "hot key on
+  and off" pair), one press turns that layer on and the next press turns it
+  off. A layer that comes up while you hold a key and goes down when you let
+  go (aim down sights, parachute) still works that way too.
+
+- A mouse wheel the config maps. Scrolling presses what the config says it
+  should (weapon-swap on scroll is the usual one), and the game does not see
+  the scroll as well - exactly as reWASD hides an input it has mapped.
+
+- A mouse the config does not aim with. Mouse movement is captured only on
+  the layers that actually aim with the mouse - the ones that wire mouse
+  movement to the right stick. On every other layer the mouse stays a
+  mouse: the cursor moves and the game sees the movement, exactly as
+  reWASD leaves it there. A "hot key on and off" layer therefore hands
+  you a normal mouse the moment it comes up, and the aiming layers take
+  it back when they come up.
+
+- Everything your configs actually ask for is understood and applied: buttons,
+  d-pad, sticks, triggers, layers, activators, timed macros (including
+  keyboard and mouse steps), and holding-to-aim on the right stick.
+
+- Editing mouse settings per layer, exactly as reWASD does. The Mouse Response
+  page has a button for each layer (Main / OFF / ADS / ...); picking one shows
+  and edits that layer's own numbers. X and Y sensitivity, Smoothing and Noise
+  Filter are all editable, a value can be set above 5000, and a number a layer
+  has not set for itself is marked "inherited from Main".
+
+- Editing the mappings the way reWASD's own window does: you click what you want.
+  Pick a line to open it, and the target, the activator, the mode and the layer
+  are all buttons you click - no names to spell out and no numbers to type. Add a
+  new rule with "+  Add rule" and choose the key from a list grouped into
+  Keyboard / Mouse / Gamepad, then click what it should press. Every name in the
+  window is the plain one ("F" and "X"), with reWASD's longer wording kept as a
+  faint hint so no detail is lost. Saving changes only exactly what you changed.
+
+- Layers, fully editable, exactly as reWASD lays them out. The left column lists
+  your layers; click one to see only that layer's rules, and new rules land on it.
+  "This rule lives on" moves any rule to another layer with one click. The input
+  list is complete - every keyboard key (including F13-F24 and the Print Screen /
+  Pause / numpad block), all five mouse buttons and the wheel up/down - with a
+  search box at the top, so a key the config never used can still be bound. When
+  you pick an input like that, the config gains the entry for it in reWASD's own
+  shape first. "Change input" swaps which key a rule watches and touches nothing
+  else about it. "+  Add layer" creates a new layer with the name you type, and
+  it starts out mirroring Main exactly as reWASD's new layer does. "None" is a
+  clickable output: it makes the input do nothing on that layer, which is how
+  reWASD unbinds an input, and rules reWASD itself wrote as None now show in the
+  list as "(none)" instead of being hidden.
+
+
+=============================================================================
+WHAT IS APPROXIMATE (it works, but may feel slightly different)
+=============================================================================
+
+1. The mouse-to-stick aim maths. Two numbers inside it are close estimates,
+   not reWASD's exact values - pinning them down needs a real controller with
+   reWASD running, which is no longer possible here. It plays fine; feel free
+   to nudge the sensitivity until it suits you.
+
+2. A single press fires straight away, instead of waiting to see whether a
+   double press is coming.
+
+3. A macro step holds until it is told to release, or until the program ends.
+
+4. A config's mouse "acceleration" value is read but not applied. The configs
+   here carry 0, which means "no acceleration", so nothing is lost.
+
+These change how a few inputs FEEL. None of them change whether the game sees
+a controller.
+
+
+=============================================================================
+WHAT IS MISSING
+=============================================================================
+
+(a) Needs a physical controller - impossible without one:
+    rumble, lightbar / LEDs, the touchpad surface, and hiding a real pad.
+
+(b) Needs paid signing - not free:
+    the pad is presented on a virtual bus, not a real USB bus. A game cannot
+    tell the difference; only software that inspects the raw device list can.
+    No normal game does this, and closing it needs a paid certificate.
+
+(c) Simply not built yet (and no config here uses them):
+    gyro, trigger response curves, some stick-curve extras, mouse extras such
+    as flick and radial menus, a profiles library, per-app profiles, and
+    editing a macro's individual steps in the window.
+
+
+=============================================================================
+THE ONE THING WORTH KNOWING
+=============================================================================
+
+If this is for Call of Duty (Black Ops / Warzone): its anti-cheat has banned
+reWASD itself, and its rules cover "input modification devices" and hiding a
+device's identity. That risk belongs to any tool of this kind - it is not
+about how PadForge is built. For single-player, Zombies, private matches, or
+games without anti-cheat, it does not apply.
+
+
+=============================================================================
+FULL DETAIL
+=============================================================================
+
+Every item above, with the reason for it, is written out line by line in the
+project file:   docs\REMAINING-WORK.md

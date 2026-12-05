@@ -11,10 +11,6 @@ keyboard and mouse drive a virtual controller, so a game sees a pad.
 reWASD does NOT need to be installed, working, or licensed for PadForge to
 work. PadForge only reads the .rewasd files, and those are plain text.
 
-For how close this is to reWASD - what is identical, what is approximate, and
-what is missing - see the file next to this one:
-"WHAT IS IDENTICAL AND WHAT IS NOT.txt".
-
 
 =============================================================================
 STEP 1 - RUN IT
@@ -124,12 +120,8 @@ interception.dll      the keyboard/mouse driver's client library - it must stay
 everything else       what PadForge needs to run - please do not delete or move any
                       of it
 driver\               the one-time Interception driver installer, and its licence
-licences\             third-party notices (HIDMaestro and friends)
 setup\                optional extras - see "STEP 5" above
-samples\              a few example configs
 START HERE.txt        this file
-WHAT IS IDENTICAL AND WHAT IS NOT.txt
-                      how close PadForge is to reWASD, and what is not the same
 
 
 =============================================================================
@@ -139,9 +131,8 @@ LICENCES
 PadForge's own source code is in the project repository.
 
 Interception - the keyboard/mouse filter driver in driver\, and the
-interception.dll the app loads - is LGPL-3.0, free for NON-COMMERCIAL use.
-Its licence is in driver\LGPL-3.0.txt. Commercial use needs a licence from its
-author (Francisco Lopes, https://github.com/oblitum/Interception).
+interception.dll the app loads - is LGPL-3.0. Its licence is in
+driver\LGPL-3.0.txt; source is at https://github.com/oblitum/Interception.
 
 HIDMaestro - the controller output engine - and everything else bundled: see the
 licences\ folder.
